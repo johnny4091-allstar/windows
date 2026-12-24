@@ -47,6 +47,7 @@ EOF
 cat > "$P/DEBIAN/postinst" <<'EOF'
 #!/bin/sh
 set -e
+if [ "$1" = triggered ]; then /usr/lib/updraft/bootloader || echo "The start-up files were not refreshed." >&2; exit 0; fi
 [ "$1" = configure ] || exit 0
 [ -e /etc/default/grub ] || printf 'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\n' > /etc/default/grub
 plymouth-set-default-theme updraft || true
@@ -54,6 +55,7 @@ fc-cache -f || true
 gtk-update-icon-cache -q -f /usr/share/icons/Updraft || true
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 EOF
+printf 'interest-noawait %s\n' /usr/lib/shim /usr/lib/grub/x86_64-efi-signed > "$P/DEBIAN/triggers"
 cat > "$P/DEBIAN/postrm" <<'EOF'
 #!/bin/sh
 set -e
