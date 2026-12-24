@@ -32,15 +32,15 @@ const css = read('../preview/style.css'), vars = n => Object.fromEntries([...css
 const paint = (n, w, h) => { const v = vars(n); return scene(n).replace(/var\((--\w+)\)/g, (_, k) => v[k]).replace(/<svg[^>]*>/, `<svg ${X} width="${w}" height="${h}" viewBox="0 0 1600 1000" preserveAspectRatio="xMaxYMid slice">`) };
 const jpg = (f, svg, w, h) => { const t = f + '.png'; png(t, svg, w, h); execFileSync('convert', [path.join(out, t), '-quality', '92', path.join(out, f)]); fs.rmSync(path.join(out, t)) };
 for (const n of ['current', 'ember', 'midnight']) jpg(`usr/share/backgrounds/updraft/${n}.jpg`, paint(n, 2560, 1600), 2560, 1600);
-const word = (size, fill = '#fff') => `<svg ${X} viewBox="0 0 230 52" width="${size}"><g transform="translate(2 2)">${logo(fill)}</g><text x="60" y="38" font-family="Hanken Grotesk" font-weight="700" font-size="36" fill="${fill}">Updraft</text></svg>`;
+const word = (size, fill = '#fff') => `<svg ${X} viewBox="7 0 180 52" width="${size}"><g transform="translate(2 2)">${logo(fill)}</g><text x="60" y="38" font-family="Hanken Grotesk" font-weight="700" font-size="36" fill="${fill}">Updraft</text></svg>`;
 const P = 'usr/share/plymouth/themes/updraft/';
-png(P + 'logo.png', word(460), 460, 104);
+png(P + 'logo.png', word(360), 360, 104);
 png(P + 'track.png', `<svg ${X} viewBox="0 0 260 6"><rect width="260" height="6" rx="3" fill="#fff" fill-opacity=".18"/></svg>`, 260, 6);
 png(P + 'fill.png', `<svg ${X} viewBox="0 0 260 6"><rect width="260" height="6" rx="3" fill="#7fd0c4"/></svg>`, 260, 6);
 png(P + 'field.png', `<svg ${X} viewBox="0 0 360 48"><rect x="1" y="1" width="358" height="46" rx="12" fill="#0f2b2f" stroke="#5fb8ad"/></svg>`, 360, 48);
 png(P + 'dot.png', `<svg ${X} viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#fff"/></svg>`, 12, 12);
 const C = 'etc/calamares/branding/updraft/';
-png(C + 'logo.png', brand, 192, 192); png(C + 'welcome.png', word(460, '#0b6b68'), 460, 104); jpg(C + 'slide.jpg', paint('current', 1200, 750), 1200, 750);
+png(C + 'logo.png', brand, 192, 192); png(C + 'welcome.png', word(360, '#0b6b68'), 360, 104); jpg(C + 'slide.jpg', paint('current', 1200, 750), 1200, 750);
 png('boot/grub-background.png', paint('midnight', 1920, 1080), 1920, 1080);
 png('usr/share/pixmaps/updraft.png', brand, 128, 128);
 
@@ -66,12 +66,13 @@ for (const [name, c] of Object.entries({ Updraft: { on: '#eef3ef', off: '#f5f7f3
 @define-color updraft ${dark ? '#17938b' : '#0b6b68'};
 @define-color theme_selected_bg_color @updraft;
 * { -gtk-icon-style: requested; }
-window, .background { background-color: ${dark ? '#13262a' : '#fffdf9'}; color: ${c.ink}; }
-.view, iconview, treeview.view, textview text { background-color: ${dark ? '#13262a' : '#fffdf9'}; color: ${c.ink}; }
-toolbar, .toolbar, menubar, .sidebar, .sidebar .view, statusbar, .primary-toolbar { background-color: ${c.on}; background-image: none; border-color: ${c.line}; }
+window, .background, window:backdrop, .background:backdrop { background-color: ${dark ? '#13262a' : '#fffdf9'}; color: ${c.ink}; }
+.view, iconview, treeview.view, textview text, .view:backdrop, iconview:backdrop, treeview.view:backdrop, textview text:backdrop, scrolledwindow, viewport { background-color: ${dark ? '#13262a' : '#fffdf9'}; color: ${c.ink}; }
+toolbar, .toolbar, menubar, .sidebar, .sidebar .view, statusbar, .primary-toolbar, toolbar:backdrop, .toolbar:backdrop, menubar:backdrop, .sidebar:backdrop, .sidebar .view:backdrop, statusbar:backdrop, .primary-toolbar:backdrop { background-color: ${c.on}; background-image: none; border-color: ${c.line}; }
 selection, *:selected, .view:selected, treeview.view:selected, iconview:selected, row:selected, text selection, entry selection { background-color: @updraft; color: #fff; }
 button.suggested-action, switch:checked, check:checked, radio:checked, progressbar progress, scale highlight { background-color: @updraft; background-image: none; border-color: @updraft; color: #fff; }
-button { border-radius: 8px; } entry { border-radius: 9px; }
+button { border-radius: 8px; }
+entry, entry:backdrop { border-radius: 9px; background-color: ${dark ? '#0f2024' : '#ffffff'}; background-image: none; border-color: ${c.line}; color: ${c.ink}; }
 entry:focus { border-color: @updraft; box-shadow: inset 0 0 0 1px @updraft; }
 menu, .menu, .context-menu, popover.background { background-color: ${dark ? '#13262a' : '#fffdf9'}; border-color: ${c.line}; }
 menuitem:hover, .menu menuitem:hover { background-color: @updraft; color: #fff; }

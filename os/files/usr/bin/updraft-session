@@ -15,6 +15,7 @@ n=0
 while [ $n -lt 5 ]; do
   began=$(date +%s)
   updraft-shell && break
+  export UPDRAFT_SOFTWARE=1
   # Restart after a crash, but give up if it keeps failing right away.
   if [ $(($(date +%s) - began)) -gt 60 ]; then n=0; else n=$((n + 1)); fi
 done

@@ -4,7 +4,7 @@ SYS="$WORK/sys"; DEB="$WORK/updraft-desktop_${VERSION}_all.deb"
 . "$HERE/stages/mount.sh"
 trap 'close_system' EXIT
 rm -rf "$UP"; open_system
-cp "$DEB" "$SYS/tmp/desktop.deb"
+cp "$DEB" "$SYS/tmp/desktop.deb"; grep -v "^#" "$HERE/packages.list" | tr -s " \n" "  " > "$SYS/tmp/packages"
 in_system bash -e <<'EOF'
 cat > /etc/apt/sources.list.d/debian.sources <<'S'
 Types: deb
@@ -22,6 +22,9 @@ S
 rm -f /etc/apt/sources.list /etc/apt/sources.list.d/0000*
 printf '#!/bin/sh\nexit 101\n' > /usr/sbin/policy-rc.d; chmod +x /usr/sbin/policy-rc.d
 apt-get update -q
+# Anything added to packages.list since the base was made, and any security fixes since then.
+apt-get install -y -q --no-install-recommends $(cat /tmp/packages)
+apt-get dist-upgrade -y -q
 apt-get install -y -q --no-install-recommends -o Dpkg::Options::=--force-confold /tmp/desktop.deb
 echo 'en_US.UTF-8 UTF-8' > /etc/locale.gen; locale-gen; update-locale LANG=en_US.UTF-8
 echo updraft > /etc/hostname; printf '127.0.0.1\tlocalhost\n127.0.1.1\tupdraft\n' > /etc/hosts

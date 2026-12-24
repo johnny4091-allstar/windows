@@ -1,6 +1,11 @@
 # windows
 
-An original desktop operating system concept. `preview/` is a clickable version that runs in a browser.
+Updraft, an original desktop operating system built on Debian Linux.
+
+- `os/` builds the real system: an ISO that starts from a USB drive and can be installed. See [os/README.md](os/README.md).
+- `preview/` is a clickable version that runs in a browser. The real desktop uses the same files.
+
+## The preview
 
 Open `preview/index.html` in a browser to try it. Opened this way it runs in test mode: updates and licence keys are kept in that browser only. The hosted copy uses a shared database, where only the owner can release updates or create keys.
 
@@ -13,4 +18,4 @@ Open `preview/index.html` in a browser to try it. Opened this way it runs in tes
 | `apps.js` | Files, Lift, Notes, Music, Sketch and the other apps |
 | `games.js` | Ember Drift, Tidelock and Ridge Claim |
 
-This is a design preview, not an installable system. Licence checks in a web page can be bypassed, so an installable release needs its own licence server.
+Its keys and updates are for trying the idea out. The real system uses `os/maker/updraft-maker` instead.

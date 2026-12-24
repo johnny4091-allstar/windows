@@ -22,6 +22,8 @@ SHELL = BASE / "shell"
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB", "/usr/lib/updraft"))
 import backend
 
+# Without a real graphics chip, plain drawing is both faster and safer than pretend 3D.
+SOFTWARE = bool(os.environ.get("UPDRAFT_SOFTWARE")) or not any(Path("/dev/dri").glob("renderD*"))
 APP_ID = "os.updraft.Shell"
 NOTIFY = """<node><interface name='org.freedesktop.Notifications'>
 <method name='Notify'><arg type='s' direction='in'/><arg type='u' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='as' direction='in'/><arg type='a{sv}' direction='in'/><arg type='i' direction='in'/><arg type='u' direction='out'/></method>
@@ -73,10 +75,30 @@ class Shell(Gtk.Application):
         self.shape([])
         self.overlay.show_all()
         self.shape([])
-        self.main.load_uri("updraft://shell/index.html")
+        self.main.load_uri("updraft://shell/index.html" + ("?plain" if SOFTWARE else ""))
+        if SOFTWARE:
+            self.full_redraws()
         self.notifications()
         GLib.idle_add(self.watch_windows)
         Gio.AppInfoMonitor.get().connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
+
+    def full_redraws(self):
+        """Without 3D, a small repaint of a see-through page loses everything around it, so ask the page to repaint whole.
+
+        native.js already does this for changes it can see. This catches the rest."""
+        self.whole = 0
+
+        def drawn(view, cr):
+            a, (ok, clip) = view.get_allocation(), Gdk.cairo_get_clip_rectangle(cr)
+            if ok and (clip.width < a.width or clip.height < a.height) and not self.whole:
+                self.whole = GLib.timeout_add(30, again)
+            return False
+
+        def again():
+            self.whole = 0
+            self.main.evaluate_javascript("window.repaint&&repaint()", -1, None, None, None, None)
+            return False
+        self.main.connect("draw", drawn)
 
     def window(self, hint, title, view):
         w = Gtk.Window(title=title, decorated=False, skip_taskbar_hint=True, skip_pager_hint=True)
@@ -96,12 +118,15 @@ class Shell(Gtk.Application):
         s.set_property("javascript-can-open-windows-automatically", True)
         s.set_property("enable-developer-extras", bool(os.environ.get("UPDRAFT_DEBUG")))
         s.set_property("enable-write-console-messages-to-stdout", bool(os.environ.get("UPDRAFT_DEBUG")))
+        if SOFTWARE:
+            s.set_property("hardware-acceleration-policy", WebKit2.HardwareAccelerationPolicy.NEVER)
         s.set_property("media-playback-requires-user-gesture", False)
         s.set_property("enable-back-forward-navigation-gestures", False)
         view.connect("create", self.on_create)
         view.connect("decide-policy", self.on_policy)
         view.connect("context-menu", lambda _v, _m, _e, hit: not hit.context_is_editable())
-        view.connect("web-process-terminated", lambda *_: GLib.timeout_add(500, lambda: os.execv(sys.argv[0], sys.argv)))
+        # updraft-session starts the desktop again, without 3D drawing after a crash.
+        view.connect("web-process-terminated", lambda *_: os._exit(1))
 
     def fit(self):
         """Fill the main screen and keep room for the rail, so maximised windows never cover it."""

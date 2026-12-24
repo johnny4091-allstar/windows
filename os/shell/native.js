@@ -91,8 +91,15 @@ const shape=()=>{cancelAnimationFrame(shapeT);shapeT=requestAnimationFrame(()=>{
   if(s!==shapeWas){shapeWas=s;call('shape',r)}})};
 new MutationObserver(shape).observe($('#toasts'),{childList:true});new MutationObserver(shape).observe($('#over'),{childList:true});new ResizeObserver(shape).observe($('#pill'));addEventListener('resize',shape);
 
+/* Without 3D, WebKit loses everything around a small repaint of a see-through page.
+   Changing the page colour by an invisible amount in the same frame makes each repaint cover the whole page. */
+const PLAIN=location.search==='?plain';let flip=0;
+window.repaint=()=>{root.style.backgroundColor=(flip^=1)?'rgba(0,0,0,.001)':'rgba(0,0,0,.002)'};
+if(PLAIN){new MutationObserver(repaint).observe(document.body,{subtree:true,childList:true,attributes:true,characterData:true});
+  ['mouseover','mouseout','focusin','focusout','mousedown','mouseup','input','scroll'].forEach(e=>addEventListener(e,repaint,true));repaint()}
+
 /* ---------- look ---------- */
-effects=()=>{document.body.classList.toggle('calm',S.calm||S.saver);root.classList.toggle('contrast',S.contrast);root.style.setProperty('--zoom',S.text)};
+effects=()=>{document.body.classList.toggle('calm',PLAIN||S.calm||S.saver);root.classList.toggle('contrast',S.contrast);root.style.setProperty('--zoom',S.text)};
 const LOOK=look;let sideWas='',darkWas=null;
 look=()=>{LOOK();const dark=isDark();if(dark!==darkWas){darkWas=dark;call('theme',dark).catch(()=>{})}wins.forEach(w=>dress(w.v.document));if(sideWas!==S.side){sideWas=S.side;call('strut',S.side,84)}shape()};
 const BAR=statusBar;

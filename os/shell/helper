@@ -45,6 +45,11 @@ def signed(name):
 
 
 def release(version):
+    # An old release is still correctly signed, so also insist on going forward.
+    num = lambda v: [int(x) for x in v.split(".")] + [0] * (2 - v.count("."))
+    have = re.search(r'^VERSION_ID="?([\d.]+)', open("/usr/lib/os-release").read(), re.M)
+    if have and num(version) <= num(have[1]):
+        stop("That version is not newer than the one you have.")
     try:
         feed, c = signed("updates.json")
         r = next(r for r in feed["releases"] if r["version"] == version)
@@ -61,7 +66,7 @@ def release(version):
         path = f"{d}/{url}"
         open(path, "wb").write(data)
         say(pct=30, text="Installing")
-        apt("--allow-downgrades", "install", path, start=30, text="Installing")
+        apt("install", path, start=30, text="Installing")
 
 
 def main():
