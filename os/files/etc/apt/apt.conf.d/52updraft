@@ -1,0 +1,5 @@
+// Security fixes install by themselves every day.
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+#clear Unattended-Upgrade::Origins-Pattern;
+Unattended-Upgrade::Origins-Pattern { "origin=Debian,codename=trixie,label=Debian-Security"; "origin=Debian,codename=trixie-security,label=Debian-Security"; };

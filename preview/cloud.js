@@ -4,7 +4,7 @@
 const BUILD='0.2.0', LOCAL='updraft.cloud';
 const cloud={mode:'wait',owner:false,db:null,releases:[],keys:[],store:{price:'',url:'',trial:14}};
 const verNum=v=>String(v).split('.').map(n=>+n||0), newer=(a,b)=>{a=verNum(a);b=verNum(b);for(let i=0;i<3;i++)if((a[i]||0)!==(b[i]||0))return(a[i]||0)>(b[i]||0);return false};
-const version=()=>S.inst.reduce((v,r)=>newer(r.version,v)?r.version:v,BUILD);
+let version=()=>S.inst.reduce((v,r)=>newer(r.version,v)?r.version:v,BUILD);
 const latest=()=>cloud.releases.filter(r=>newer(r.version,version())).sort((a,b)=>newer(a.version,b.version)?-1:1)[0];
 const updateReady=()=>!!latest();
 
@@ -24,7 +24,7 @@ const local={load(){const d=readLocal();cloud.releases=d.releases||[];cloud.keys
   save(){localStorage.setItem(LOCAL,JSON.stringify({releases:cloud.releases,keys:cloud.keys,store:cloud.store}))}};
 const live=()=>cloud.mode==='live';
 const later=(p,ms)=>Promise.race([p,new Promise((_,n)=>setTimeout(()=>n(new Error('timeout')),ms))]);
-const findKey=async h=>{if(live()){const d=await later(cloud.db.doc('licences/'+h).get(),12000);return d.exists?d.data().status:null}return cloud.keys.find(k=>k.id===h)?.status||null};
+let findKey=async h=>{if(live()){const d=await later(cloud.db.doc('licences/'+h).get(),12000);return d.exists?d.data().status:null}return cloud.keys.find(k=>k.id===h)?.status||null};
 const addRelease=async r=>{if(live())await cloud.db.doc('releases/v'+r.version.replace(/\./g,'-')).set(r);else{cloud.releases=[...cloud.releases,r];local.save();changed()}};
 const dropRelease=async v=>{if(live())await cloud.db.doc('releases/v'+v.replace(/\./g,'-')).delete();else{cloud.releases=cloud.releases.filter(r=>r.version!==v);local.save();changed()}};
 const addKey=async note=>{const key=makeKey(),id=await digest(key),row={key,note,status:'active',at:new Date().toISOString()};
@@ -34,8 +34,8 @@ const saveStore=async s=>{if(live())await cloud.db.doc('store/info').set(s);else
 const changed=()=>{rail();statusBar();redraw('settings');if(!wins.get('desk')?.body.contains(document.activeElement)||!/INPUT|TEXTAREA/.test(document.activeElement.tagName))redraw('desk')};
 
 let told='';
-const offer=()=>{const r=latest();if(!r||told===r.version||S.pauseTill>Date.now()||!online())return;told=r.version;toast(`${S.name} ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'));if(S.auto&&up.state==='idle')getUpdate()};
-const connect=async()=>{
+let offer=()=>{const r=latest();if(!r||told===r.version||S.pauseTill>Date.now()||!online())return;told=r.version;toast(`${S.name} ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'));if(S.auto&&up.state==='idle')getUpdate()};
+let connect=async()=>{
   if(!window.claude?.use){cloud.mode='local';cloud.owner=true;local.load();return ready()}
   const [db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);
   if(!db){cloud.mode='off';return ready()}
@@ -48,32 +48,32 @@ const connect=async()=>{
 const ready=()=>{look();statusBar();changed();gate();offer();if(!live())recheck()};
 
 /* ---------- activation ---------- */
-const licensed=()=>S.lic?.status==='active';
-const trialLeft=()=>Math.max(0,Math.ceil(S.first/864e5+(+cloud.store.trial||0)-Date.now()/864e5));
-const activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 characters. That one has ${k.length}.`;if(!goodKey(k))return'That key has a typing mistake somewhere. Check each group and try again.';
+let licensed=()=>S.lic?.status==='active';
+let trialLeft=()=>Math.max(0,Math.ceil(S.first/864e5+(+cloud.store.trial||0)-Date.now()/864e5));
+let activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 characters. That one has ${k.length}.`;if(!goodKey(k))return'That key has a typing mistake somewhere. Check each group and try again.';
   if(!online())return'Connect to Wi-Fi first, so the key can be checked.';if(cloud.mode==='wait'||cloud.mode==='off')return'The licence service can\'t be reached right now. Try again in a moment.';
   let s;try{s=await findKey(await digest(k))}catch{return'The licence service did not answer. Try again in a moment.'}
   if(!s)return'That key was not issued for this system.';if(s!=='active')return'That key has been turned off. Contact the seller.';
   S.lic={id:await digest(k),tail:k.slice(-5),status:'active',at:new Date().toISOString()};save();watchKey();if($('#gate'))cover('');changed();toast(`${S.name} is activated`,'Thank you for buying a licence.');return''};
-const lose=()=>{if(!licensed())return;S.lic.status='off';save();changed();toast('Your licence was turned off','Enter another key to keep using everything.','Enter key',()=>openApp('settings','licence'));gate()};
+let lose=()=>{if(!licensed())return;S.lic.status='off';save();changed();toast('Your licence was turned off','Enter another key to keep using everything.','Enter key',()=>openApp('settings','licence'));gate()};
 const recheck=async()=>{if(cloud.mode==='local'&&S.lic&&licensed()&&await findKey(S.lic.id)!=='active')lose()};
 let unwatch;
-const watchKey=()=>{unwatch?.();unwatch=null;if(live()&&S.lic)unwatch=cloud.db.doc('licences/'+S.lic.id).onSnapshot(s=>{if(!S.lic||s.metadata.fromCache)return;const on=s.exists&&s.data().status==='active';if(!on)lose();else if(!licensed()){S.lic.status='active';save();changed();if($('#gate'))cover('')}},()=>{})};
-const shopLink=()=>/^https:\/\/\S+$/.test(cloud.store.url)?`<a class="btn" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(cloud.store.url)}">Buy a key${cloud.store.price?' for '+esc(cloud.store.price):''}</a>`:`<p class="soft">${cloud.store.price?`Price: ${esc(cloud.store.price)}. `:''}The shop link has not been set yet.</p>`;
+let watchKey=()=>{unwatch?.();unwatch=null;if(live()&&S.lic)unwatch=cloud.db.doc('licences/'+S.lic.id).onSnapshot(s=>{if(!S.lic||s.metadata.fromCache)return;const on=s.exists&&s.data().status==='active';if(!on)lose();else if(!licensed()){S.lic.status='active';save();changed();if($('#gate'))cover('')}},()=>{})};
+let shopLink=()=>/^https:\/\/\S+$/.test(cloud.store.url)?`<a class="btn" style="text-decoration:none;color:inherit" target="_blank" rel="noopener" href="${esc(cloud.store.url)}">Buy a key${cloud.store.price?' for '+esc(cloud.store.price):''}</a>`:`<p class="soft">${cloud.store.price?`Price: ${esc(cloud.store.price)}. `:''}The shop link has not been set yet.</p>`;
 const keyForm=()=>`<form class="stack2" data-key><label><span class="lab">Licence key</span><input class="field key" name="k" autocomplete="off" spellcheck="false" autocapitalize="characters" maxlength="40" placeholder="XXXXX-XXXXX-XXXXX-XXXXX-XXXXX"></label><p class="msg bad" role="alert" hidden></p><div class="row"><button class="btn p">Activate</button>${shopLink()}</div></form>`;
 const wireKey=r=>{const f=$('[data-key]',r);if(!f)return;const i=f.elements.k,m=$('.msg',f);i.oninput=()=>{if(i.selectionStart===i.value.length)i.value=pretty(i.value.toUpperCase().replace(/[^0-9A-Z]/g,'').slice(0,25))};
   f.onsubmit=async e=>{e.preventDefault();const b=$('.btn.p',f);b.disabled=true;b.textContent='Checking';const x=await activate(i.value);if(f.isConnected){b.disabled=false;b.textContent='Activate';m.hidden=!x;m.textContent=x}}};
-const gate=(force)=>{if($('#gate')&&!force){if(licensed()||trialLeft()>0)cover('');return}if(!force&&(licensed()||trialLeft()>0||cloud.owner||cloud.mode==='wait'||cloud.mode==='off'||$('#over').firstChild))return;
+let gate=(force)=>{if($('#gate')&&!force){if(licensed()||trialLeft()>0)cover('');return}if(!force&&(licensed()||trialLeft()>0||cloud.owner||cloud.mode==='wait'||cloud.mode==='off'||$('#over').firstChild))return;
   cover(`<div class="cover" id="gate">${lockup()}<div style="width:min(440px,100%)">${keyForm().replace('<form','<form aria-label="Activate"')}</div>${force?'<button class="btn" data-back>Close this test view</button>':''}</div>`);
   const G=$('#gate'),f=$('form',G);f.insertAdjacentHTML('afterbegin','<h2 style="font-size:26px">Your trial has ended</h2><p>Enter a licence key to carry on. Your files and settings are still here.</p>');wireKey(G);if(force)$('[data-back]',G).onclick=()=>cover('')};
 
 /* ---------- updating ---------- */
 const up={state:'idle',pct:0,msg:''};
-const checkUpdates=async loud=>{if(!online()){up.msg='You are offline. Connect to Wi-Fi to check.';return redraw('settings')}up.msg='';up.checking=true;redraw('settings');
+let checkUpdates=async loud=>{if(!online()){up.msg='You are offline. Connect to Wi-Fi to check.';return redraw('settings')}up.msg='';up.checking=true;redraw('settings');
   if(live())try{const s=await later(cloud.db.collection('releases').get(),12000);cloud.releases=s.docs.map(d=>d.data()).filter(r=>/^\d+(\.\d+){1,2}$/.test(r.version))}catch{up.msg='The update service did not answer. Try again in a moment.'}else await new Promise(r=>setTimeout(r,500));
   up.checking=false;up.at=new Date();if(cloud.mode==='off')up.msg='The update service is not available in this view.';changed();if(!loud)offer()};
-const getUpdate=()=>{if(up.state!=='idle'||!latest())return;up.state='get';up.pct=0;up.ver=latest().version;const t=setInterval(()=>{if(!online())return;up.pct+=7;const b=$('#uppct');if(b)b.style.width=up.pct+'%';if(up.pct>=100){clearInterval(t);up.state='ready';redraw('settings');toast(`Update ${up.ver} is downloaded`,'Restart when it suits you.','Restart now',finishUpdate)}},140);redraw('settings')};
-const finishUpdate=()=>{const r=cloud.releases.find(x=>x.version===up.ver);if(!r){up.state='idle';return changed()}
+let getUpdate=()=>{if(up.state!=='idle'||!latest())return;up.state='get';up.pct=0;up.ver=latest().version;const t=setInterval(()=>{if(!online())return;up.pct+=7;const b=$('#uppct');if(b)b.style.width=up.pct+'%';if(up.pct>=100){clearInterval(t);up.state='ready';redraw('settings');toast(`Update ${up.ver} is downloaded`,'Restart when it suits you.','Restart now',finishUpdate)}},140);redraw('settings')};
+let finishUpdate=()=>{const r=cloud.releases.find(x=>x.version===up.ver);if(!r){up.state='idle';return changed()}
   boot(`Installing ${r.version}`,()=>{S.inst.push({version:r.version,title:r.title,notes:r.notes||[],wall:r.wall||null,at:new Date().toISOString()});up.state='idle';save();look();changed();toast(`${S.name} ${r.version} is installed`,r.wall?`New wallpaper added: ${r.wall.name}`:r.title,r.wall?'Use it':'',r.wall?()=>{S.paper='rel:'+r.version;setting('paper',S.paper)}:undefined);offer()})};
 const rollBack=()=>{const r=S.inst.pop();if(!r)return;if(S.paper==='rel:'+r.version)S.paper='auto';S.pauseTill=Date.now()+7*864e5;told=r.version;boot(`Going back to ${version()}`,()=>{save();look();changed();toast(`Back on ${version()}`,'Updates are paused for 7 days.')})};
 

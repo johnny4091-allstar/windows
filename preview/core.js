@@ -8,7 +8,7 @@ const FS0=[['docs','Documents','folder'],['dl','Downloads','folder'],['pics','Pi
  ['p1','Current','image','pics',6.2,'current'],['p2','Ember','image','pics',5.8,'ember'],['p3','Midnight','image','pics',4.9,'midnight'],
  ['v1','Launch film.mp4','film','vids',1840],['v2','Desk tour.mp4','film','vids',412]]
  .map(([id,name,kind,parent='home',size=0,data=''])=>({id,name,kind,parent,size,data}));
-const D0=()=>({v:2,name:'Updraft',mark:'rise',logo:'',color:'#0b6b68',theme:'',paper:'auto',side:'left',mono:false,fs:structuredClone(FS0),
+let D0=()=>({v:2,name:'Updraft',mark:'rise',logo:'',color:'#0b6b68',theme:'',paper:'auto',side:'left',mono:false,fs:structuredClone(FS0),
  line:{cap:40,rtt:60,loss:.1},boost:true,queue:[{id:1,name:'Launch film.mp4',kind:'film',size:1840,done:742},{id:2,name:'Icon sources.zip',kind:'zip',size:84,done:0},{id:3,name:'Ember',kind:'image',size:5.8,done:0}],
  user:'You',pin:'',wifi:{on:true,net:'Harbour',known:['Harbour']},bt:{on:true,dev:['Keyboard']},air:false,saver:false,warm:false,focus:false,vol:60,bright:100,
  h24:false,text:1,contrast:false,calm:false,start:['settings'],off:[],events:[],games:{},view:'grid',sort:'name',
@@ -31,11 +31,11 @@ const APPS={};
 /* ---------- device ---------- */
 const batt={level:.82,charging:false,left:0,real:false};
 navigator.getBattery?.().then(b=>{const u=()=>{Object.assign(batt,{level:b.level,charging:b.charging,left:isFinite(b.dischargingTime)?b.dischargingTime:0,real:true});statusBar();redraw('settings')};u();['levelchange','chargingchange','dischargingtimechange'].forEach(e=>b.addEventListener(e,u))}).catch(()=>{});
-const online=()=>S.wifi.on&&!!S.wifi.net&&!S.air&&navigator.onLine;
+let online=()=>S.wifi.on&&!!S.wifi.net&&!S.air&&navigator.onLine;
 const battText=()=>`${Math.round(batt.level*100)}%${batt.charging?', charging':batt.left?`, about ${Math.max(1,Math.round(batt.left/3600))} h left`:''}`;
 const battIcon=()=>`<svg viewBox="0 0 22 14" fill="none" stroke="currentColor" stroke-width="1.600" aria-hidden="true" style="width:24px"><rect x="1" y="2" width="17" height="10" rx="2.500"/><path d="M20.500 5.500v3" stroke-linecap="round"/><rect x="3" y="4" width="${Math.max(1,13*batt.level).toFixed(1)}" height="6" rx="1" fill="${batt.level<.2?'#d8442f':'currentColor'}" stroke="none"/></svg>`;
 let ac,master;
-const audio=()=>{if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;ac=new C;master=ac.createGain();master.connect(ac.destination)}ac.resume();master.gain.value=(S.vol/100)**2;return ac};
+let audio=()=>{if(!ac){const C=window.AudioContext||window.webkitAudioContext;if(!C)return null;ac=new C;master=ac.createGain();master.connect(ac.destination)}ac.resume();master.gain.value=(S.vol/100)**2;return ac};
 const tone=(f,len=.18,when=0,type='sine',vol=.25)=>{const a=audio();if(!a)return;const o=a.createOscillator(),v=a.createGain(),t=a.currentTime+when;o.type=type;o.frequency.value=f;v.gain.setValueAtTime(0,t);v.gain.linearRampToValueAtTime(vol,t+.01);v.gain.exponentialRampToValueAtTime(.0001,t+len);o.connect(v).connect(master);o.start(t);o.stop(t+len+.05)};
 
 /* ---------- windows ---------- */
@@ -45,13 +45,13 @@ const area=()=>phone()?{x:0,y:66,w:innerWidth,h:innerHeight-150}:S.side==='left'
 const put=w=>{const a=area(),full=w.max||phone();
   if(!full){w.w=Math.min(Math.max(w.w,280),a.w);w.h=Math.min(Math.max(w.h,240),a.h);w.x=Math.min(Math.max(w.x,a.x-w.w+120),a.x+a.w-90);w.y=Math.min(Math.max(w.y,a.y),a.y+a.h-48)}
   const r=full?a:w; Object.assign(w.el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',zIndex:w.z}); w.el.hidden=w.min; w.el.classList.toggle('flat',phone())};
-const topWin=()=>[...wins.values()].filter(w=>!w.min).sort((a,b)=>b.z-a.z)[0];
-const focusWin=w=>{if(topWin()!==w||w.min){w.min=false;w.z=++z;put(w)}markTop()};
+let topWin=()=>[...wins.values()].filter(w=>!w.min).sort((a,b)=>b.z-a.z)[0];
+let focusWin=w=>{if(topWin()!==w||w.min){w.min=false;w.z=++z;put(w)}markTop()};
 const markTop=()=>{const t=topWin();wins.forEach(w=>w.el.classList.toggle('top',w===t));rail()};
-const shut=id=>{const w=wins.get(id);if(!w)return;w.off?.();w.el.remove();wins.delete(id);markTop();redraw('activity')};
+let shut=id=>{const w=wins.get(id);if(!w)return;w.off?.();w.el.remove();wins.delete(id);markTop();redraw('activity')};
 const drawWin=w=>{w.off?.();w.off=null;APPS[w.id].draw(w.body,w)};
-const redraw=id=>{const w=wins.get(id);if(!w)return;const m=$('main',w.body)||w.body,y=m.scrollTop;drawWin(w);($('main',w.body)||w.body).scrollTop=y};
-const openApp=(id,arg)=>{hide();if(!APPS[id])return;let w=wins.get(id);const fresh=!w;
+let redraw=id=>{const w=wins.get(id);if(!w)return;const m=$('main',w.body)||w.body,y=m.scrollTop;drawWin(w);($('main',w.body)||w.body).scrollTop=y};
+let openApp=(id,arg)=>{hide();if(!APPS[id])return;let w=wins.get(id);const fresh=!w;
   if(fresh){const A=APPS[id],a=area(),n=wins.size%5;
     w={id,min:false,max:false,w:Math.min(A.w,a.w-20),h:Math.min(A.h,a.h-10),z:++z};
     w.x=a.x+Math.max(12,Math.min(innerWidth>1100?210:24,a.w-w.w-12))+n*36;w.y=a.y+8+n*28;
@@ -76,10 +76,10 @@ const wire=w=>{const el=w.el,hd=$('header',el);
 
 /* ---------- notifications and menus ---------- */
 const news=[];
-const toast=(title,text='',label,fn)=>{news.unshift({title,text,at:new Date()});news.length=Math.min(news.length,8);statusBar();if(S.focus)return;
+let toast=(title,text='',label,fn)=>{news.unshift({title,text,at:new Date()});news.length=Math.min(news.length,8);statusBar();if(S.focus)return;
   const t=document.createElement('div');t.className='toast';t.setAttribute('role','status');t.innerHTML=`<span><b>${esc(title)}</b><p>${esc(text)}</p></span><button>${esc(label||'Dismiss')}</button>`;
   $('button',t).onclick=()=>{t.remove();fn?.()};$('#toasts').append(t);while($('#toasts').children.length>3)$('#toasts').firstChild.remove();setTimeout(()=>t.remove(),label?14000:6000)};
-const menu=(x,y,items)=>{const m=$('#ctx');m.innerHTML=items.filter(Boolean).map(([t],i)=>`<button data-i="${i}">${esc(t)}</button>`).join('');m.hidden=false;
+let menu=(x,y,items)=>{const m=$('#ctx');m.innerHTML=items.filter(Boolean).map(([t],i)=>`<button data-i="${i}">${esc(t)}</button>`).join('');m.hidden=false;
   m.style.left=Math.min(x,innerWidth-m.offsetWidth-8)+'px';m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px';
   m.onclick=e=>{const i=e.target.closest('button')?.dataset.i;if(i===undefined)return;m.hidden=true;items.filter(Boolean)[i][1]()};$('button',m)?.focus()};
 document.addEventListener('contextmenu',e=>{if(e.target.closest('input,textarea,.key'))return;e.preventDefault();if(e.target.closest('.win,.sheet,.rail,.pill,.cover'))return;
@@ -87,18 +87,18 @@ document.addEventListener('contextmenu',e=>{if(e.target.closest('input,textarea,
 
 /* ---------- shell ---------- */
 const PIN=['files','settings','store','games','lift','notes','calendar'];
-const usable=k=>APPS[k]&&!S.off.includes(k)&&(k!=='desk'||cloud.owner);
+let usable=k=>APPS[k]&&!S.off.includes(k)&&(k!=='desk'||cloud.owner);
 const ORDER=['files','settings','games','store','lift','notes','view','music','sketch','calendar','clock','calc','term','identity','activity','desk','drift','tide','ridge'];
-const appList=()=>ORDER.filter(k=>usable(k)&&!APPS[k].hid);
-const rail=()=>{const l=[...PIN.filter(usable),...[...wins.keys()].filter(k=>!PIN.includes(k))];
+let appList=()=>ORDER.filter(k=>usable(k)&&!APPS[k].hid);
+let rail=()=>{const l=[...PIN.filter(usable),...[...wins.keys()].filter(k=>!PIN.includes(k))];
   $('#rail').innerHTML=`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+l.map(k=>`<button class="app ${wins.has(k)?'on':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${k}" aria-label="${APPS[k].t}" title="${APPS[k].t}">${ic(k)}</button>`).join('')};
 $('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go')return $('#launch').hidden?launch():hide();const k=t.dataset.app,w=wins.get(k);hide();if(w&&!w.min&&topWin()===w){w.min=true;put(w);markTop()}else if(w)focusWin(w);else openApp(k)};
-const icons=()=>{const l=phone()?appList():['files','games','settings','store','music','sketch','calendar','clock','desk','bin'].filter(k=>k==='bin'||usable(k));
+let icons=()=>{const l=phone()?appList():['files','games','settings','store','music','sketch','calendar','clock','desk','bin'].filter(k=>k==='bin'||usable(k));
   $('#icons').innerHTML=l.map(k=>`<button data-app="${k}">${ic(k)}${k==='bin'?'Bin':APPS[k].t}</button>`).join('')};
 $('#icons').onclick=e=>{const k=e.target.closest('button')?.dataset.app;if(!k)return;if(k==='bin'){APPS.files.go('bin');openApp('files',1)}else openApp(k)};
-const hide=()=>{$('#launch').hidden=$('#quick').hidden=$('#ctx').hidden=true};
+let hide=()=>{$('#launch').hidden=$('#quick').hidden=$('#ctx').hidden=true};
 const openFile=f=>f.kind==='folder'?(APPS.files.go(f.id),openApp('files',1)):f.kind==='doc'?openApp('notes',f.id):f.kind==='image'?openApp('view',f.id):f.kind==='audio'?openApp('music',+f.data||0):toast(f.name,'There is no player for this sample file. You can still send it with Lift.');
-const launch=()=>{hide();const l=$('#launch');l.hidden=false;
+let launch=()=>{hide();const l=$('#launch');l.hidden=false;
   l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings"><div class="apps"></div><div class="recent"></div><div class="row" style="margin-top:14px"><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
   const fill=()=>{const q=$('#seek').value.trim().toLowerCase(),apps=appList().filter(k=>APPS[k].t.toLowerCase().includes(q)),fs=S.fs.filter(f=>!binned(f)&&(q?f.name.toLowerCase().includes(q):f.kind==='doc')).slice(0,q?5:3),st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(q)).slice(0,4):[];
     $('.apps',l).innerHTML=apps.map(k=>`<button data-app="${k}">${ic(k)}${APPS[k].t}</button>`).join('');
@@ -106,13 +106,13 @@ const launch=()=>{hide();const l=$('#launch');l.hidden=false;
   fill();$('#seek').oninput=fill;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click()};if(!phone())$('#seek').focus()};
 $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.app)openApp(d.app);if(d.s)openApp('settings',d.s);if(d.f){hide();openFile(byId(d.f))}if(d.p){hide();({lock,boot,off:powerOff})[d.p]()}};
 const clock=(d=new Date())=>d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit',hour12:!S.h24});
-const statusBar=()=>{const r=rate(),h=`${r?`<span>${g('up')}${r.toFixed(1)}</span>`:''}<span>${g(online()?'net':'off')}</span><span>${battIcon()}${Math.round(batt.level*100)}%</span><span class="${news.length?'dot':''}">${g('bell')}</span><span>${clock()}</span>`,p=$('#pill');if(p.dataset.h!==h){p.innerHTML=h;p.dataset.h=h}const c=$('#lockt');if(c)c.textContent=clock();
+let statusBar=()=>{const r=rate(),h=`${r?`<span>${g('up')}${r.toFixed(1)}</span>`:''}<span>${g(online()?'net':'off')}</span>${batt.none?"":`<span>${battIcon()}${Math.round(batt.level*100)}%</span>`}<span class="${news.length?'dot':''}">${g('bell')}</span><span>${clock()}</span>`,p=$('#pill');if(p.dataset.h!==h){p.innerHTML=h;p.dataset.h=h}const c=$('#lockt');if(c)c.textContent=clock();
   const n=$('#note'),t=licensed()?'Preview build '+version():trialLeft()>0?`Trial: ${trialLeft()} ${trialLeft()===1?'day':'days'} left`:'Not activated';if(n.textContent!==t)n.textContent=t};
 $('#note').onclick=()=>openApp('settings',licensed()?'about':'licence');
 const TOG=[['wifi.on','Wi-Fi','net',()=>S.air?'Off':S.wifi.on?S.wifi.net||'Not connected':'Off'],['bt.on','Bluetooth','bt',()=>S.air||!S.bt.on?'Off':S.bt.dev.length?S.bt.dev.length+' connected':'On'],['air','Airplane mode','air',()=>S.air?'On':'Off'],['saver','Battery saver','leaf',()=>S.saver?'On':'Off'],['warm','Night light','warm',()=>S.warm?'On':'Off'],['focus','Do not disturb','focus',()=>S.focus?'On':'Off']];
 const getP=p=>p.split('.').reduce((o,k)=>o[k],S), setP=(p,v)=>{const k=p.split('.'),l=k.pop();k.reduce((o,x)=>o[x],S)[l]=v};
-const setting=(p,v)=>{setP(p,v);save();look();statusBar();redraw('settings');redraw('lift');if(!$('#quick').hidden)quick()};
-const quick=()=>{const Q=$('#quick');Q.hidden=false;$('#toasts').innerHTML='';
+let setting=(p,v)=>{setP(p,v);save();look();statusBar();redraw('settings');redraw('lift');if(!$('#quick').hidden)quick()};
+let quick=()=>{const Q=$('#quick');Q.hidden=false;$('#toasts').innerHTML='';
   Q.innerHTML=`<div class="tog">${TOG.map(([p,t,i,f])=>`<button data-t="${p}" aria-pressed="${getP(p)&&!(S.air&&/wifi|bt/.test(p))}">${g(i)}<span>${t}</span><small>${esc(f())}</small></button>`).join('')}</div>
   <label class="sl" title="Brightness">${g('sun')}<input type="range" id="lum" min="40" max="100" value="${S.bright}" aria-label="Brightness"></label><label class="sl" title="Volume">${g('vol')}<input type="range" id="volq" min="0" max="100" value="${S.vol}" aria-label="Volume"></label>
   <div class="row" style="justify-content:space-between"><b>Battery ${battText()}</b><button class="btn" data-open="power">Power settings</button></div>
@@ -123,12 +123,12 @@ $('#quick').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return
 
 /* ---------- lock, start-up, power ---------- */
 const cover=h=>{$('#over').innerHTML=h};
-const lock=()=>{hide();cover(`<div class="cover" id="locked" tabindex="0" role="button" aria-label="Unlock">${scene(paperNow())}<div style="position:relative"><span class="big" id="lockt">${clock()}</span><span style="margin-top:14px">${new Date().toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}</span>${S.pin?`<form><input class="field" id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN" placeholder="PIN"><button class="btn p">Unlock</button></form><span id="pinmsg"></span>`:`<span>Press to unlock</span>`}</div></div>`);
+let lock=()=>{hide();cover(`<div class="cover" id="locked" tabindex="0" role="button" aria-label="Unlock">${scene(paperNow())}<div style="position:relative"><span class="big" id="lockt">${clock()}</span><span style="margin-top:14px">${new Date().toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}</span>${S.pin?`<form><input class="field" id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN" placeholder="PIN"><button class="btn p">Unlock</button></form><span id="pinmsg"></span>`:`<span>Press to unlock</span>`}</div></div>`);
   const l=$('#locked'),off=()=>{cover('');gate()};if(S.pin){$('form',l).onsubmit=e=>{e.preventDefault();if($('#pin').value===S.pin)off();else{$('#pinmsg').textContent='That PIN is not right. Try again.';$('#pin').value='';$('#pin').focus()}};$('#pin').focus()}else{l.onclick=off;l.onkeydown=off;l.focus()}};
-const boot=(text='',then)=>{hide();cover(`<div class="cover" id="boot" role="status" aria-label="Starting">${lockup()}<div class="bar"><i></i></div><p>${esc(text)}</p></div>`);setTimeout(()=>{if($('#boot'))cover('');then?.();gate()},2200)};
-const powerOff=()=>{[...wins.keys()].forEach(shut);cover(`<button class="cover" id="offscr" style="background:#000;color:#9fb0b0;width:100%">Press anywhere to start ${esc(S.name)}</button>`);$('#offscr').onclick=()=>boot('',()=>S.start.filter(usable).forEach(k=>openApp(k)))};
-const effects=()=>{$('#dim').style.opacity=(100-S.bright+(S.saver?14:0))/110;$('#warm').style.opacity=S.warm?.28:0;document.body.classList.toggle('calm',S.calm||S.saver);root.classList.toggle('contrast',S.contrast);root.style.setProperty('--zoom',S.text)};
+let boot=(text='',then)=>{hide();cover(`<div class="cover" id="boot" role="status" aria-label="Starting">${lockup()}<div class="bar"><i></i></div><p>${esc(text)}</p></div>`);setTimeout(()=>{if($('#boot'))cover('');then?.();gate()},2200)};
+let powerOff=()=>{[...wins.keys()].forEach(shut);cover(`<button class="cover" id="offscr" style="background:#000;color:#9fb0b0;width:100%">Press anywhere to start ${esc(S.name)}</button>`);$('#offscr').onclick=()=>boot('',()=>S.start.filter(usable).forEach(k=>openApp(k)))};
+let effects=()=>{$('#dim').style.opacity=(100-S.bright+(S.saver?14:0))/110;$('#warm').style.opacity=S.warm?.28:0;document.body.classList.toggle('calm',S.calm||S.saver);root.classList.toggle('contrast',S.contrast);root.style.setProperty('--zoom',S.text)};
 let shown='';
-const look=()=>{root.style.setProperty('--a',hex(S.color));if(S.theme){if(!mine)host=themed();mine=true;if(themed()!==S.theme)root.dataset.theme=S.theme}else if(mine){mine=false;if(host)root.dataset.theme=host;else delete root.dataset.theme}
+let look=()=>{root.style.setProperty('--a',hex(S.color));if(S.theme){if(!mine)host=themed();mine=true;if(themed()!==S.theme)root.dataset.theme=S.theme}else if(mine){mine=false;if(host)root.dataset.theme=host;else delete root.dataset.theme}
   document.body.classList.toggle('mono',S.mono);document.body.classList.toggle('phone',phone());document.body.classList.toggle('bottom',S.side==='bottom'||phone());
   const p=paperNow();if(p!==shown){$('#paper').innerHTML=scene(p);shown=p}icons();rail();effects()};

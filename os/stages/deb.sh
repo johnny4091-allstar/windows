@@ -1,0 +1,65 @@
+# The desktop as one Debian package. Updates to Updraft ship as a newer copy of this file.
+P="$WORK/pkg"; rm -rf "$P"; mkdir -p "$P/DEBIAN"
+cp -r "$HERE/files/." "$P/"
+node "$HERE/assets.mjs" "$P"
+mkdir -p "$P/usr/share/updraft/shell" "$P/usr/share/fonts/truetype/updraft" "$P/usr/share/doc/updraft-desktop"
+mv "$P/boot/grub-background.png" "$P/usr/share/updraft/grub.png"; rmdir "$P/boot"
+install -m755 "$HERE/shell/updraft-shell" "$P/usr/bin/"
+install -m755 "$HERE/shell/helper" "$P/usr/lib/updraft/"
+install -m644 "$HERE/shell/backend.py" "$P/usr/lib/updraft/"
+install -m644 "$HERE/shell/depot.json" "$P/usr/share/updraft/"
+for f in art core cloud apps settings games start; do install -m644 "$ROOT/preview/$f.js" "$P/usr/share/updraft/shell/"; done
+install -m644 "$ROOT/preview/style.css" "$HERE"/shell/*.js "$HERE"/shell/*.css "$HERE"/shell/*.html "$P/usr/share/updraft/shell/"
+install -m644 "$HERE/fonts/"*.ttf "$P/usr/share/fonts/truetype/updraft/"
+ln -s "../../fonts/truetype/updraft/HankenGrotesk[wght].ttf" "$P/usr/share/updraft/shell/hanken-grotesk.ttf"
+{ printf 'Updraft desktop: written for this project.\n\nHanken Grotesk font:\n\n'; cat "$HERE/fonts/OFL.txt"; } > "$P/usr/share/doc/updraft-desktop/copyright"
+sed -i "s/@VERSION@/$VERSION/g" "$P/etc/calamares/branding/updraft/branding.desc"
+cat > "$P/usr/lib/os-release" <<EOF
+PRETTY_NAME="Updraft $VERSION"
+NAME="Updraft"
+VERSION_ID="$VERSION"
+VERSION="$VERSION"
+VERSION_CODENAME=trixie
+ID=updraft
+ID_LIKE=debian
+LOGO=updraft
+EOF
+cat > "$P/DEBIAN/control" <<EOF
+Package: updraft-desktop
+Version: $VERSION
+Architecture: all
+Maintainer: Updraft <updraft@localhost>
+Section: x11
+Priority: optional
+Depends: python3, python3-gi, python3-cryptography, python3-cairo, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gir1.2-wnck-3.0, xfwm4, xfce4-settings, xfconf, lightdm, lightdm-gtk-greeter, light-locker, lxpolkit, pkexec, network-manager, bluez, wireplumber, brightnessctl, power-profiles-daemon, redshift, x11-utils, x11-xserver-utils, libglib2.0-bin, plymouth, unattended-upgrades
+Provides: notification-daemon
+Conflicts: notification-daemon
+Replaces: notification-daemon
+Description: The Updraft desktop, theme, installer settings and updater
+EOF
+(cd "$P" && find etc -type f | sed 's|^|/|') > "$P/DEBIAN/conffiles"
+cat > "$P/DEBIAN/preinst" <<'EOF'
+#!/bin/sh
+set -e
+[ "$1" = install ] || [ "$1" = upgrade ] || exit 0
+dpkg-divert --package updraft-desktop --add --rename --divert /usr/lib/os-release.debian /usr/lib/os-release >/dev/null
+EOF
+cat > "$P/DEBIAN/postinst" <<'EOF'
+#!/bin/sh
+set -e
+[ "$1" = configure ] || exit 0
+[ -e /etc/default/grub ] || printf 'GRUB_DEFAULT=0\nGRUB_TIMEOUT=5\n' > /etc/default/grub
+plymouth-set-default-theme updraft || true
+fc-cache -f || true
+gtk-update-icon-cache -q -f /usr/share/icons/Updraft || true
+gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
+EOF
+cat > "$P/DEBIAN/postrm" <<'EOF'
+#!/bin/sh
+set -e
+[ "$1" = remove ] || exit 0
+dpkg-divert --package updraft-desktop --remove --rename --divert /usr/lib/os-release.debian /usr/lib/os-release >/dev/null
+EOF
+chmod 755 "$P/DEBIAN/"p*; chmod -R u=rwX,go=rX "$P"
+DEB="$WORK/updraft-desktop_${VERSION}_all.deb"
+dpkg-deb --root-owner-group -Zxz -b "$P" "$DEB"

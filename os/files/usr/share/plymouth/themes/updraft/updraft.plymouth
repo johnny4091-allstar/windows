@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Updraft
+Description=Logo and progress line
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/updraft
+ScriptFile=/usr/share/plymouth/themes/updraft/updraft.script

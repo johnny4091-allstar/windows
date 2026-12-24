@@ -1,0 +1,32 @@
+/* On a real screen the page is see-through, and the status area sits at the foot of the rail. */
+@font-face{font-family:"Hanken Grotesk";src:url(hanken-grotesk.ttf) format("truetype");font-weight:100 900}
+body.overlay{background:transparent}
+body.desktop{background:#07383c}
+body.appwin{background:var(--panel);color:var(--ink)}
+.appwin>.body{height:100vh;zoom:var(--zoom,1)}
+.rail{padding-bottom:170px;overflow:hidden}
+.rail::-webkit-scrollbar{display:none}
+.rail .app img,.apps img,.recent img{width:38px;height:38px;object-fit:contain}
+.recent img{width:26px;height:26px}
+.rail .app.act{background:var(--sunk)}
+.pill{z-index:901;left:12px;right:auto;top:auto;bottom:18px;width:60px;height:auto;flex-direction:column;gap:9px;padding:10px 0;font-size:13px;background:none;box-shadow:none;border-radius:14px}
+.pill:hover{background:var(--sunk)}
+.pill span{flex-direction:column;gap:2px;line-height:1.15;text-align:center}
+.bottom .rail{padding:0 8px;overflow:visible}
+.bottom .pill{left:auto;right:12px;bottom:12px;width:auto;height:60px;flex-direction:row;padding:0 16px;gap:14px;font-size:14px;background:var(--panel);box-shadow:0 10px 30px #06191c40}
+.bottom .pill span{flex-direction:row}
+#launch{left:84px;top:12px;width:440px;max-height:calc(100% - 24px)}
+#quick{left:84px;right:auto;top:auto;bottom:12px;width:340px;max-height:calc(100% - 24px)}
+.bottom #launch{left:50%;translate:-50% 0;top:auto;bottom:84px;max-height:calc(100% - 96px)}
+.bottom #quick{left:auto;right:12px;bottom:84px}
+#toasts{bottom:16px;right:16px;width:350px}
+.note{right:18px;top:14px;bottom:auto}
+.desktop #icons{inset:20px 16px 16px 100px}
+.bottom #icons{inset:20px 16px 90px 20px}
+#icons img{width:50px;height:50px}
+.net-list .opt p{margin-top:0}
+.cover.ask{background:#06191cb8;color:#fff}
+.askbox{width:min(420px,calc(100% - 40px));background:var(--panel);color:var(--ink);border-radius:18px;padding:24px;display:grid;gap:16px}
+.askbox h2{font-size:24px}
+.pct{height:8px;border-radius:5px;background:var(--line);overflow:hidden;width:120px}.pct i{display:block;height:100%;background:var(--a)}
+.tile{width:48px;height:48px;border-radius:13px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:21px}
