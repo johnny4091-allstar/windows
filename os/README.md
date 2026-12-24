@@ -24,6 +24,18 @@ The ISO is written to `/var/tmp/updraft-build`. After a change to the desktop on
 
 Ubuntu 24.04 ships old Debian keys, so the download is refused. Install the current `debian-archive-keyring` package from Debian, or point `KEYS` at its keyring. Do not turn signature checks off.
 
+## The release button
+
+GitHub can build the ISO and put it on the Releases page, with nothing to install:
+
+1. For a new version, first put a higher number in `os/VERSION` on `main`.
+2. On GitHub, open Actions, choose "Release Updraft", press "Run workflow" and confirm.
+3. When it finishes, the ISO is on the Releases page under that number.
+
+It stops without changing anything if that version is already out. It only runs when someone presses it. While the repository is private, only people with access to it can download from the Releases page, and each run uses some of the account's GitHub Actions minutes.
+
+The button makes the ISO only. Updates for computers that already run Updraft are made with `updraft-maker`, below.
+
 ## Release updates and sell keys
 
 `os/maker/updraft-maker` does both. Run it without arguments for help. In short:
