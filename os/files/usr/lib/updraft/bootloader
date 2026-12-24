@@ -1,0 +1,6 @@
+#!/bin/sh
+# Puts Debian's signed start-up files on the EFI partition, in both places a computer may look: its own folder, and the
+# standard fallback path used when the firmware has lost its saved start-up entry. Runs at the end of an install and
+# whenever Debian updates those files. On older BIOS computers there is nothing to do.
+[ -d /sys/firmware/efi ] && [ -d /boot/efi/EFI/debian ] || exit 0
+exec grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=debian --force-extra-removable --no-nvram

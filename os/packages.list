@@ -1,0 +1,22 @@
+# Boot and hardware
+linux-image-amd64 live-boot live-config live-config-systemd user-setup rtkit systemd-sysv systemd-timesyncd initramfs-tools zstd dbus-x11 dbus-user-session
+grub2-common grub-pc-bin grub-efi-amd64-bin grub-efi-amd64-signed shim-signed efibootmgr os-prober mokutil
+firmware-linux-free firmware-misc-nonfree firmware-iwlwifi firmware-realtek firmware-atheros firmware-brcm80211 firmware-mediatek firmware-amd-graphics firmware-intel-graphics firmware-sof-signed firmware-intel-sound intel-microcode amd64-microcode
+plymouth plymouth-label sudo locales keyboard-configuration console-setup tzdata ca-certificates curl pciutils usbutils
+# Disks
+dosfstools ntfs-3g exfatprogs e2fsprogs parted cryptsetup cryptsetup-initramfs
+# Network, Bluetooth, power, sound
+network-manager wpasupplicant network-manager-gnome iw rfkill bluez blueman
+upower power-profiles-daemon brightnessctl acpid
+pipewire-audio pavucontrol gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pipewire
+# Desktop
+xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-video-fbdev xserver-xorg-video-vesa xinit x11-xserver-utils x11-utils libgl1-mesa-dri mesa-vulkan-drivers mesa-va-drivers
+lightdm lightdm-gtk-greeter light-locker xfwm4 xfconf xfce4-settings lxpolkit pkexec redshift xdg-utils xdg-user-dirs xdg-desktop-portal-gtk libnotify-bin
+util-linux-extra unattended-upgrades libglib2.0-bin xfonts-base at-spi2-core
+python3 python3-gi python3-gi-cairo python3-cairo python3-cryptography gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-wnck-3.0
+gnome-themes-extra adwaita-icon-theme hicolor-icon-theme fonts-dejavu-core fonts-liberation fonts-noto-color-emoji
+# Everyday programs
+firefox-esr thunar thunar-volman thunar-archive-plugin gvfs gvfs-backends udisks2 tumbler xarchiver 7zip unzip
+xfce4-terminal mousepad ristretto celluloid atril xfce4-screenshooter
+# Installer
+calamares qml6-module-qtquick qml6-module-qtquick-window rsync squashfs-tools

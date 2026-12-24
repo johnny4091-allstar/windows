@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Updraft
+Comment=The Updraft desktop
+Exec=updraft-session
+TryExec=updraft-session
+Type=Application
+DesktopNames=Updraft

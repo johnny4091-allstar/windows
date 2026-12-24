@@ -1,0 +1,172 @@
+#!/usr/bin/python3
+"""Your side of Updraft: publish new versions and issue licence keys.
+
+  updraft-maker setup  https://updates.example.com   once: makes your signing key and connects the ISO build to that address
+  updraft-maker key    "Order 1001" [--count 5]       create licence keys to sell
+  updraft-maker keys                                  list every key
+  updraft-maker off    XXXXX-XXXXX-...                turn a key off   (on: turn it back on)
+  updraft-maker shop   --price "$29" --url https://... --trial 14
+  updraft-maker release 0.3.1 "Title" --note "What changed" --deb path/to/updraft-desktop_0.3.1_all.deb
+
+Everything customers need is written to the folder  channel/public . Upload that folder to any web host.
+Everything in  channel/private  is yours alone: signing.key signs updates, keys.json holds the keys you sold.
+Back it up, and never upload or commit it. If signing.key is lost, existing computers cannot be updated."""
+import argparse, base64, datetime, hashlib, json, os, re, secrets, shutil, sys
+from pathlib import Path
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+HERE = Path(__file__).resolve().parent
+CH = Path(os.environ.get("UPDRAFT_CHANNEL", HERE.parent.parent / "channel"))
+PRIV, PUB = CH / "private", CH / "public"
+ABC = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+RAW = (serialization.Encoding.Raw, serialization.PublicFormat.Raw)
+
+
+def fail(msg):
+    sys.exit("Not done: " + msg)
+
+
+def load(path, default):
+    return json.loads(path.read_text()) if path.exists() else default
+
+
+def write(path, data):
+    tmp = path.with_suffix(".new")
+    tmp.write_text(json.dumps(data, indent=1))
+    os.chmod(tmp, 0o600)
+    tmp.replace(path)
+
+
+def signer():
+    if not (PRIV / "signing.key").exists():
+        fail("run  updraft-maker setup https://your-address  first.")
+    return serialization.load_pem_private_key((PRIV / "signing.key").read_bytes(), None)
+
+
+def publish(name, data):
+    body = json.dumps(data, indent=1).encode()
+    (PUB / name).write_bytes(body)
+    (PUB / (name + ".sig")).write_bytes(base64.b64encode(signer().sign(body)))
+
+
+def check(s):
+    n = 7
+    for i, c in enumerate(s):
+        n = (n + (i * 2 + 1) * ABC.index(c)) % 32
+    return ABC[n]
+
+
+def pretty(k):
+    return "-".join(k[i:i + 5] for i in range(0, 25, 5))
+
+
+def tidy(k):
+    return re.sub("[^0-9A-Z]", "", k.upper().replace("O", "0").replace("I", "1").replace("L", "1"))
+
+
+def key_id(k):
+    return hashlib.sha256(("updraft-licence:" + k).encode()).hexdigest()
+
+
+def now():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def push_keys(rows):
+    # Only fingerprints go public. A fingerprint cannot be turned back into a key.
+    write(PRIV / "keys.json", rows)
+    publish("licences.json", {"at": now(), "active": sorted(key_id(r["key"]) for r in rows if r["on"])})
+
+
+def push_feed(**change):
+    feed = load(PUB / "updates.json", {"store": {"price": "", "url": "", "trial": 14}, "releases": []})
+    feed.update(change)
+    feed["at"] = now()
+    publish("updates.json", feed)
+
+
+def setup(a):
+    if not a.address.startswith("https://"):
+        fail("the address must start with https://")
+    PRIV.mkdir(parents=True, exist_ok=True)
+    os.chmod(PRIV, 0o700)
+    PUB.mkdir(parents=True, exist_ok=True)
+    (CH / ".gitignore").write_text("private/\n")
+    if not (PRIV / "signing.key").exists():
+        pem = Ed25519PrivateKey.generate().private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+        fd = os.open(PRIV / "signing.key", os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        os.write(fd, pem)
+        os.close(fd)
+    pub = base64.b64encode(signer().public_key().public_bytes(*RAW)).decode()
+    conf = HERE.parent / "files/etc/updraft/channel.json"
+    if not a.no_build:
+        conf.write_text(json.dumps({"url": a.address.rstrip("/"), "key": pub}, indent=2) + "\n")
+    push_keys(load(PRIV / "keys.json", []))
+    push_feed()
+    print(f"Ready. Upload {PUB} to {a.address}, then build the ISO again so it knows the address.")
+
+
+def key(a):
+    rows = load(PRIV / "keys.json", [])
+    signer()
+    for _ in range(a.count):
+        s = "".join(secrets.choice(ABC) for _ in range(24))
+        k = s + check(s)
+        rows.insert(0, {"key": k, "note": a.note, "on": True, "at": now()})
+        print(pretty(k))
+    push_keys(rows)
+    print(f"Upload {PUB} again so {'this key works' if a.count == 1 else 'these keys work'}.", file=sys.stderr)
+
+
+def keys(_a):
+    for r in load(PRIV / "keys.json", []):
+        print(pretty(r["key"]), "on " if r["on"] else "OFF", r["at"][:10], r["note"])
+
+
+def flip(a, on):
+    rows, k = load(PRIV / "keys.json", []), tidy(a.key)
+    hit = [r for r in rows if r["key"] == k]
+    if not hit:
+        fail("no such key.")
+    hit[0]["on"] = on
+    push_keys(rows)
+    print(f"{pretty(k)} is {'on' if on else 'off'}. Upload {PUB} again.")
+
+
+def shop(a):
+    if a.url and not a.url.startswith("https://"):
+        fail("the shop link must start with https://")
+    old = load(PUB / "updates.json", {}).get("store", {})
+    push_feed(store={"price": a.price if a.price is not None else old.get("price", ""), "url": a.url if a.url is not None else old.get("url", ""), "trial": a.trial if a.trial is not None else old.get("trial", 14)})
+    print(f"Saved. Upload {PUB} again.")
+
+
+def release(a):
+    if not re.fullmatch(r"\d+(\.\d+){1,2}", a.version):
+        fail("use a version like 0.3.1")
+    deb = Path(a.deb)
+    if deb.name != f"updraft-desktop_{a.version}_all.deb":
+        fail(f"expected a file called updraft-desktop_{a.version}_all.deb. Put {a.version} in os/VERSION and run os/build.sh deb.")
+    feed = load(PUB / "updates.json", {"releases": []})
+    v = lambda s: [int(x) for x in s.split(".")] + [0] * (3 - s.count(".") - 1)
+    if any(v(r["version"]) >= v(a.version) for r in feed["releases"]):
+        fail("that version is not newer than the last one you released.")
+    signer()
+    shutil.copy(deb, PUB / deb.name)
+    row = {"version": a.version, "title": a.title, "notes": a.note or [], "at": now(), "package": {"file": deb.name, "sha256": hashlib.sha256(deb.read_bytes()).hexdigest()}}
+    push_feed(releases=[row] + feed["releases"])
+    print(f"Released {a.version}. Upload {PUB} again and every computer will be offered it.")
+
+
+p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+s = p.add_subparsers(required=True, metavar="command")
+c = s.add_parser("setup"); c.add_argument("address"); c.add_argument("--no-build", action="store_true", help="leave the ISO build settings alone"); c.set_defaults(f=setup)
+c = s.add_parser("key"); c.add_argument("note"); c.add_argument("--count", type=int, default=1); c.set_defaults(f=key)
+c = s.add_parser("keys"); c.set_defaults(f=keys)
+for n in ("off", "on"):
+    c = s.add_parser(n); c.add_argument("key"); c.set_defaults(f=lambda a, n=n: flip(a, n == "on"))
+c = s.add_parser("shop"); c.add_argument("--price"); c.add_argument("--url"); c.add_argument("--trial", type=int); c.set_defaults(f=shop)
+c = s.add_parser("release"); c.add_argument("version"); c.add_argument("title"); c.add_argument("--note", action="append"); c.add_argument("--deb", required=True); c.set_defaults(f=release)
+a = p.parse_args()
+a.f(a)

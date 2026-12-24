@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Updraft OS preview</title>
+<meta name="claude:search" content="A clickable preview of an original desktop operating system, shown as a full-screen desktop with folded teal wallpaper and matching tile icons. Has Files, Settings with Wi-Fi and battery, notes, music, drawing, calendar, clock, three original games, an app store, system updates released by the owner, and licence key activation with a free trial. The owner releases updates and issues keys in a Control Desk. Also known as a web desktop or custom distro mock-up.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700;800&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="paper"></div>
+<div id="icons"></div>
+<button class="note" id="note">Preview build</button>
+<div id="desk"></div>
+<nav class="rail" id="rail" aria-label="Apps"></nav>
+<button class="pill" id="pill" aria-label="Status, quick settings and notifications"></button>
+<section class="sheet" id="launch" aria-label="Launcher" hidden></section>
+<section class="sheet" id="quick" aria-label="Quick settings" hidden></section>
+<div id="toasts"></div>
+<div id="ctx" hidden></div>
+<div id="over"></div>
+<div id="warm"></div>
+<div id="dim"></div>
+<script>
+const $=(s,r=document)=>r.querySelector(s), esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt()+';');
+const KEY='updraft.v1', root=document.documentElement, themed=()=>root.dataset.theme||'';let host=themed(),mine=false;
+</script>
+<script src="art.js"></script>
+<script src="core.js"></script>
+<script src="cloud.js"></script>
+<script src="apps.js"></script>
+<script src="settings.js"></script>
+<script src="games.js"></script>
+<script src="start.js"></script>
+</body>
+</html>

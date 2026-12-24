@@ -1,0 +1,18 @@
+[
+ {"id":"office","t":"LibreOffice","d":"Documents, spreadsheets and slides","packages":["libreoffice-writer","libreoffice-calc","libreoffice-impress","libreoffice-gtk3"],"tone":["#3f9b6c","#1a5a39"]},
+ {"id":"mail","t":"Thunderbird","d":"Email and calendars","packages":["thunderbird"],"tone":["#3f80bd","#1d4a7a"]},
+ {"id":"chromium","t":"Chromium","d":"A second web browser","packages":["chromium"],"tone":["#4d7fa8","#2a5377"]},
+ {"id":"vlc","t":"VLC","d":"Plays almost any video or music file","packages":["vlc"],"tone":["#cc6a47","#953d20"]},
+ {"id":"gimp","t":"GIMP","d":"Photo editing","packages":["gimp"],"tone":["#6d7c82","#3d4a50"]},
+ {"id":"krita","t":"Krita","d":"Digital painting","packages":["krita"],"tone":["#9560a6","#5f3373"]},
+ {"id":"inkscape","t":"Inkscape","d":"Logos and vector drawings","packages":["inkscape"],"tone":["#3a464b","#141b1e"]},
+ {"id":"kdenlive","t":"Kdenlive","d":"Video editing","packages":["kdenlive"],"tone":["#5f6fc0","#323d80"]},
+ {"id":"audacity","t":"Audacity","d":"Record and edit sound","packages":["audacity"],"tone":["#bd4a6d","#751f40"]},
+ {"id":"obs","t":"OBS Studio","d":"Record or stream your screen","packages":["obs-studio"],"tone":["#4b5c66","#1c272d"]},
+ {"id":"wine","t":"Wine","d":"Runs many Windows programs, but not all","packages":["wine","wine64"],"tone":["#8b3a4e","#571d2d"]},
+ {"id":"printing","t":"Printers","d":"Add and manage printers","packages":["cups","printer-driver-all","system-config-printer"],"tone":["#8b999d","#525f64"]},
+ {"id":"scan","t":"Document Scanner","d":"Scan paper to a file","packages":["simple-scan"],"tone":["#2f9dac","#125a66"]},
+ {"id":"keepass","t":"KeePassXC","d":"Password manager","packages":["keepassxc"],"tone":["#3f9b6c","#1a5a39"]},
+ {"id":"torrent","t":"Transmission","d":"Torrent downloads","packages":["transmission-gtk"],"tone":["#c0483a","#7c2218"]},
+ {"id":"gparted","t":"GParted","d":"Change disk partitions","packages":["gparted"],"tone":["#b8923c","#6b500f"]}
+]

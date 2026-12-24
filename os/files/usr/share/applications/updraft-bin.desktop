@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Bin
+Exec=thunar trash:///
+Icon=user-trash
+NoDisplay=true

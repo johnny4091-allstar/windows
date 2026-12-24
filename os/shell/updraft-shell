@@ -1,0 +1,425 @@
+#!/usr/bin/python3
+"""The Updraft desktop. Three kinds of window share one web page:
+  - the desktop (wallpaper and icons), below everything
+  - the overlay (rail, launcher, quick panel, notifications), above everything and click-through where empty
+  - one ordinary window for each Updraft app, so they mix with Firefox and every other program
+Only the files in SHELL are ever loaded here. Links open in the web browser."""
+import concurrent.futures, json, mimetypes, os, re, signal, sys, time
+from pathlib import Path
+
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GdkX11", "3.0")
+gi.require_version("WebKit2", "4.1")
+gi.require_version("Wnck", "3.0")
+gi.require_version("JavaScriptCore", "4.1")
+import cairo
+from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, JavaScriptCore, WebKit2, Wnck
+
+BASE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
+SHELL = BASE / "shell"
+sys.path.insert(0, os.environ.get("UPDRAFT_LIB", "/usr/lib/updraft"))
+import backend
+
+# Without a real graphics chip, plain drawing is both faster and safer than pretend 3D.
+SOFTWARE = bool(os.environ.get("UPDRAFT_SOFTWARE")) or not any(Path("/dev/dri").glob("renderD*"))
+APP_ID = "os.updraft.Shell"
+NOTIFY = """<node><interface name='org.freedesktop.Notifications'>
+<method name='Notify'><arg type='s' direction='in'/><arg type='u' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='s' direction='in'/><arg type='as' direction='in'/><arg type='a{sv}' direction='in'/><arg type='i' direction='in'/><arg type='u' direction='out'/></method>
+<method name='CloseNotification'><arg type='u' direction='in'/></method>
+<method name='GetCapabilities'><arg type='as' direction='out'/></method>
+<method name='GetServerInformation'><arg type='s' direction='out'/><arg type='s' direction='out'/><arg type='s' direction='out'/><arg type='s' direction='out'/></method>
+<signal name='NotificationClosed'><arg type='u'/><arg type='u'/></signal><signal name='ActionInvoked'><arg type='u'/><arg type='s'/></signal></interface></node>"""
+
+
+# Parts of other programs, or settings that Updraft's own Settings already opens.
+HIDDEN = re.compile(r"^(calamares|vim|python3|redshift|ktelnetservice|notification-daemon|nm-|blueman|thunar-|thunar|xfce4?-|org\.xfce\.mousepad-settings|org\.kde\.k(ded|iod|walletd)|org\.pulseaudio|xarchiver|xdg-|updraft-|debian-)")
+
+
+class Shell(Gtk.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
+        self.pool = concurrent.futures.ThreadPoolExecutor(6)
+        self.own, self.main, self.overlay, self.desktop, self.apps, self.nid = {}, None, None, None, {}, 0
+        for name in ("launcher", "quick"):
+            a = Gio.SimpleAction.new(name, None)
+            a.connect("activate", lambda _a, _p, n=name: self.tell(ev="toggle", what=n))
+            self.add_action(a)
+
+    # ---------- start ----------
+    def do_activate(self):
+        if self.overlay:
+            return
+        Gtk.Window.set_default_icon_name("updraft")
+        self.hold()
+        data = Path(GLib.get_user_data_dir()) / "updraft"
+        self.web = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(base_data_directory=str(data), base_cache_directory=str(Path(GLib.get_user_cache_dir()) / "updraft")))
+        self.web.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+        self.web.register_uri_scheme("updraft", self.serve)
+        sec = self.web.get_security_manager()
+        sec.register_uri_scheme_as_secure("updraft")
+        sec.register_uri_scheme_as_cors_enabled("updraft")
+        ucm = WebKit2.UserContentManager()
+        ucm.connect("script-message-with-reply-received::updraft", self.on_message)
+        ucm.register_script_message_handler_with_reply("updraft", None)
+        self.main = WebKit2.WebView(web_context=self.web, user_content_manager=ucm)
+        self.prepare(self.main)
+        self.overlay = self.window(Gdk.WindowTypeHint.DOCK, "Updraft", self.main)
+        self.overlay.set_keep_above(True)
+        self.overlay.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and self.tell(ev="toggle", what="none") and False)
+        screen = Gdk.Screen.get_default()
+        for s in ("size-changed", "monitors-changed"):
+            screen.connect(s, lambda *_: self.fit())
+        self.fit()
+        self.shape([])
+        self.overlay.show_all()
+        self.shape([])
+        self.main.load_uri("updraft://shell/index.html" + ("?plain" if SOFTWARE else ""))
+        if SOFTWARE:
+            self.full_redraws()
+        self.notifications()
+        GLib.idle_add(self.watch_windows)
+        Gio.AppInfoMonitor.get().connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
+
+    def full_redraws(self):
+        """Without 3D, a small repaint of a see-through page loses everything around it, so ask the page to repaint whole.
+
+        native.js already does this for changes it can see. This catches the rest."""
+        self.whole = 0
+
+        def drawn(view, cr):
+            a, (ok, clip) = view.get_allocation(), Gdk.cairo_get_clip_rectangle(cr)
+            if ok and (clip.width < a.width or clip.height < a.height) and not self.whole:
+                self.whole = GLib.timeout_add(30, again)
+            return False
+
+        def again():
+            self.whole = 0
+            self.main.evaluate_javascript("window.repaint&&repaint()", -1, None, None, None, None)
+            return False
+        self.main.connect("draw", drawn)
+
+    def window(self, hint, title, view):
+        w = Gtk.Window(title=title, decorated=False, skip_taskbar_hint=True, skip_pager_hint=True)
+        w.set_type_hint(hint)
+        w.set_wmclass("updraft-shell", "Updraft")
+        visual = w.get_screen().get_rgba_visual()
+        if hint == Gdk.WindowTypeHint.DESKTOP:
+            view.set_background_color(Gdk.RGBA(.027, .22, .235, 1))
+        else:
+            if visual:
+                w.set_visual(visual)
+            w.set_app_paintable(True)
+            view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+        w.add(view)
+        w.connect("delete-event", lambda *_: True)
+        return w
+
+    def prepare(self, view):
+        s = view.get_settings()
+        s.set_property("javascript-can-open-windows-automatically", True)
+        s.set_property("enable-developer-extras", bool(os.environ.get("UPDRAFT_DEBUG")))
+        s.set_property("enable-write-console-messages-to-stdout", bool(os.environ.get("UPDRAFT_DEBUG")))
+        if SOFTWARE:
+            s.set_property("hardware-acceleration-policy", WebKit2.HardwareAccelerationPolicy.NEVER)
+        s.set_property("media-playback-requires-user-gesture", False)
+        s.set_property("enable-back-forward-navigation-gestures", False)
+        view.connect("create", self.on_create)
+        view.connect("decide-policy", self.on_policy)
+        view.connect("context-menu", lambda _v, _m, _e, hit: not hit.context_is_editable())
+        # updraft-session starts the desktop again, without 3D drawing after a crash.
+        view.connect("web-process-terminated", lambda *_: os._exit(1))
+
+    def fit(self):
+        """Fill the main screen and keep room for the rail, so maximised windows never cover it."""
+        d = Gdk.Display.get_default()
+        m = d.get_primary_monitor() or d.get_monitor(0)
+        self.area = g = m.get_geometry()
+        if not self.overlay:
+            return
+        self.overlay.move(g.x, g.y)
+        self.overlay.resize(g.width, g.height)
+        self.overlay.set_size_request(g.width, g.height)
+        if self.desktop:
+            r = Gdk.Screen.get_default()
+            self.desktop.move(0, 0)
+            self.desktop.resize(r.get_width(), r.get_height())
+            self.desktop.set_size_request(r.get_width(), r.get_height())
+        self.strut()
+
+    def strut(self, side=None, room=None):
+        self.side, self.room = side or getattr(self, "side", "left"), room or getattr(self, "room", 84)
+        win = self.overlay.get_window()
+        if not win:
+            return
+        g, k = self.area, self.overlay.get_scale_factor()
+        h = Gdk.Screen.get_default().get_height()
+        v = [0] * 12
+        if self.side == "left" and g.x == 0:
+            v[0], v[4], v[5] = self.room, g.y, g.y + g.height - 1
+        elif self.side == "bottom":
+            v[3], v[10], v[11] = self.room + h - g.y - g.height, g.x, g.x + g.width - 1
+        # PyGObject cannot pass a property array of longs, so xprop does it.
+        backend.run("xprop", "-id", str(win.get_xid()), "-f", "_NET_WM_STRUT_PARTIAL", "32c", "-set", "_NET_WM_STRUT_PARTIAL", ",".join(str(x * k) for x in v))
+
+    def shape(self, rects):
+        """Only these rectangles take clicks; everywhere else they fall through to the window below."""
+        win = self.overlay.get_window()
+        region = cairo.Region([cairo.RectangleInt(*[int(n) for n in r]) for r in rects if r[2] > 0 and r[3] > 0])
+        if win:
+            win.input_shape_combine_region(region, 0, 0)
+
+    def focus(self, on):
+        """Keyboard input for the launcher and the lock-style panels."""
+        win = self.overlay.get_window()
+        seat = Gdk.Display.get_default().get_default_seat()
+        if on:
+            win.focus(GdkX11.x11_get_server_time(win))
+            seat.grab(win, Gdk.SeatCapabilities.KEYBOARD, True, None, None, None)
+            self.main.grab_focus()
+        else:
+            seat.ungrab()
+
+    # ---------- pages ----------
+    def serve(self, request):
+        kind, _, name = request.get_uri().split("://", 1)[1].split("?")[0].split("#")[0].partition("/")
+        name = GLib.uri_unescape_string(name, None) or ""
+        try:
+            if kind == "icon":
+                data, mime = self.icon(name)
+            else:
+                path = (SHELL / name).resolve()
+                if SHELL.resolve() not in path.parents:
+                    raise FileNotFoundError(name)
+                data, mime = path.read_bytes(), mimetypes.guess_type(name)[0] or "application/octet-stream"
+        except (OSError, GLib.Error) as e:
+            return request.finish_error(GLib.Error(str(e), "updraft", 404))
+        request.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), len(data), mime)
+
+    def icon(self, name):
+        info = Gio.DesktopAppInfo.new(name) if name.endswith(".desktop") else None
+        gicon = (info and info.get_icon()) or Gio.ThemedIcon.new(name if not info else "application-x-executable")
+        found = Gtk.IconTheme.get_default().lookup_by_gicon(gicon, 64, 0) or Gtk.IconTheme.get_default().lookup_icon("application-x-executable", 64, 0)
+        if found and (found.get_filename() or "").endswith((".svg", ".png")):
+            return Path(found.get_filename()).read_bytes(), "image/svg+xml" if found.get_filename().endswith(".svg") else "image/png"
+        if not found:
+            raise FileNotFoundError(name)
+        return found.load_icon().save_to_bufferv("png", [], [])[1], "image/png"
+
+    def on_policy(self, _view, decision, kind):
+        if kind == WebKit2.PolicyDecisionType.RESPONSE:
+            return False
+        uri = decision.get_navigation_action().get_request().get_uri() or ""
+        if uri.startswith("updraft://shell/") or uri in ("", "about:blank"):
+            return False
+        decision.ignore()
+        if uri.startswith("https://"):
+            Gio.AppInfo.launch_default_for_uri(uri, None)
+        return True
+
+    def on_create(self, _view, action):
+        # The page names each window in the address: about:blank#desktop or about:blank#app_settings
+        name = (action.get_request().get_uri() or "").partition("about:blank#")[2]
+        if name != "desktop" and not name.startswith("app_"):
+            uri = action.get_request().get_uri() or ""
+            if uri.startswith("https://"):
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+            return None
+        view = WebKit2.WebView.new_with_related_view(self.main)
+        self.prepare(view)
+        if name == "desktop":
+            self.desktop = self.window(Gdk.WindowTypeHint.DESKTOP, "Desktop", view)
+            self.desktop.set_keep_below(True)
+            self.fit()
+            view.connect("ready-to-show", lambda *_: (self.desktop.show_all(), self.fit()))
+            return view
+        app = name[4:]
+        w = Gtk.Window(title=app)
+        w.set_wmclass("updraft-" + app, "Updraft-" + app)
+        w.set_icon_name("updraft-" + app)
+        w.add(view)
+        self.own[app] = w
+        w.connect("delete-event", lambda *_: self.tell(ev="close", id=app) or True)
+        w.connect("notify::is-active", lambda *_: self.tell(ev="focus", id=app, on=w.is_active()))
+        w.connect("window-state-event", lambda _w, e: self.tell(ev="state", id=app, min=bool(e.new_window_state & Gdk.WindowState.ICONIFIED)) and False)
+        w.connect("destroy", lambda *_: self.own.pop(app, None))
+        view.connect("notify::title", lambda *_: w.set_title(view.get_title() or app))
+        view.connect("close", lambda *_: w.destroy())
+
+        def show(*_):
+            g = view.get_window_properties().get_geometry()
+            w.set_default_size(min(max(g.width, 300), self.area.width - 110), min(max(g.height, 260), self.area.height - 60))
+            w.show_all()
+            w.present_with_time(GdkX11.x11_get_server_time(w.get_window()))
+        view.connect("ready-to-show", show)
+        return view
+
+    # ---------- talking to the page ----------
+    def tell(self, **event):
+        self.main.evaluate_javascript(f"window.fromSystem&&fromSystem({json.dumps(event)})", -1, None, None, None, None)
+        return True
+
+    def on_message(self, _manager, value, reply):
+        ctx = value.get_context()
+        done = lambda r: reply.return_value(JavaScriptCore.Value.new_string(ctx, json.dumps(r))) and False
+        try:
+            msg = json.loads(value.to_string())
+            op, args = msg["op"], msg.get("args", [])
+        except (ValueError, KeyError, TypeError):
+            done({"error": "Bad request."})
+            return True
+        if op in MAIN:
+            try:
+                done({"ok": MAIN[op](self, *args)})
+            except (backend.Problem, GLib.Error, TypeError) as e:
+                done({"error": getattr(e, "message", str(e))})
+        elif op in ASYNC:
+            def work():
+                try:
+                    r = {"ok": ASYNC[op](self, *args)}
+                except backend.Problem as e:
+                    r = {"error": str(e)}
+                except Exception as e:  # never leave the page waiting for an answer
+                    print(f"{op}: {e!r}", file=sys.stderr)
+                    r = {"error": "Something went wrong. Try again."}
+                GLib.idle_add(done, r)
+            self.pool.submit(work)
+        else:
+            done({"error": "Unknown request."})
+        return True
+
+    # ---------- programs and windows ----------
+    def programs(self):
+        out = []
+        for a in Gio.AppInfo.get_all():
+            if a.get_id() and (a.should_show() or a.get_id() == "updraft-install.desktop"):
+                out.append({"id": a.get_id(), "name": a.get_name(), "about": a.get_description() or "", "hide": bool(HIDDEN.match(a.get_id()))})
+        return sorted(out, key=lambda x: x["name"].lower())
+
+    def app_of(self, win):
+        if not self.apps:
+            all_, stem = [a for a in Gio.AppInfo.get_all() if a.get_id()], lambda a: a.get_id()[:-8]
+            # Best clue first; a later, weaker clue never replaces an earlier one.
+            for clue in (stem, lambda a: a.get_startup_wm_class(), lambda a: stem(a).split(".")[-1], lambda a: a.should_show() and os.path.basename(a.get_executable() or "")):
+                for a in all_:
+                    n = clue(a) or ""
+                    if n not in ("", "env", "sh", "python3", "pkexec"):
+                        self.apps.setdefault(n.lower(), a.get_id())
+        for n in (win.get_class_instance_name(), win.get_class_group_name()):
+            if n and n.lower() in self.apps:
+                return self.apps[n.lower()]
+        return ""
+
+    def watch_windows(self):
+        self.screen = Wnck.Screen.get_default()
+        self.screen.force_update()
+        self.pending = 0
+
+        def later(*_):
+            if not self.pending:
+                self.pending = GLib.timeout_add(60, push)
+
+        def push():
+            self.pending = 0
+            active, me, out = self.screen.get_active_window(), os.getpid(), []
+            for w in self.screen.get_windows():
+                if w.get_pid() == me or w.is_skip_tasklist() or w.get_window_type() in (Wnck.WindowType.DESKTOP, Wnck.WindowType.DOCK, Wnck.WindowType.SPLASHSCREEN):
+                    continue
+                out.append({"xid": w.get_xid(), "name": w.get_name(), "app": self.app_of(w), "active": w == active, "min": w.is_minimized()})
+            self.tell(ev="windows", list=out)
+            return False
+
+        def opened(_s, w):
+            w.connect("name-changed", later)
+            w.connect("state-changed", later)
+            later()
+        self.screen.connect("window-opened", opened)
+        for w in self.screen.get_windows():
+            opened(None, w)
+        for s in ("window-closed", "active-window-changed"):
+            self.screen.connect(s, later)
+        return False
+
+    def window_op(self, xid, what):
+        w = Wnck.Window.get(int(xid))
+        t = GdkX11.x11_get_server_time(self.overlay.get_window())
+        if not w:
+            return False
+        {"show": lambda: w.activate(t), "min": w.minimize, "close": lambda: w.close(t)}[what]()
+        return True
+
+    def raise_app(self, app, minimise=False):
+        w = self.own.get(app)
+        if w and minimise:
+            w.iconify()
+        elif w:
+            w.present_with_time(GdkX11.x11_get_server_time(self.overlay.get_window()))
+        return bool(w)
+
+    def launch(self, desktop_id, *uris):
+        info = Gio.DesktopAppInfo.new(desktop_id)
+        if not info:
+            raise backend.Problem("That program is not installed. Add it in App Depot.")
+        ctx = Gdk.Display.get_default().get_app_launch_context()
+        ctx.set_timestamp(GdkX11.x11_get_server_time(self.overlay.get_window()))
+        return info.launch_uris([Gio.File.new_for_path(u).get_uri() for u in uris], ctx)
+
+    def open_path(self, path):
+        return Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+
+    def recent(self, query=""):
+        """Recently used files, or files under the home folder whose name matches."""
+        home, q, out = Path.home(), query.lower(), []
+        if not q:
+            for i in sorted(Gtk.RecentManager.get_default().get_items(), key=lambda i: -i.get_modified()):
+                if i.is_local() and i.exists():
+                    out.append(i.get_uri_display())
+                if len(out) == 4:
+                    break
+        else:
+            until = time.monotonic() + .8
+            for d, dirs, files in os.walk(home):
+                dirs[:] = [x for x in dirs if not x.startswith(".")] if d.count("/") - str(home).count("/") < 6 else []
+                out += [os.path.join(d, n) for n in dirs + files if q in n.lower() and not n.startswith(".")]
+                if len(out) >= 6 or time.monotonic() > until:
+                    break
+        return [{"path": p, "name": os.path.basename(p), "dir": os.path.isdir(p), "kind": Gio.content_type_guess(p, None)[0]} for p in out[:6]]
+
+    # ---------- notifications from other programs ----------
+    def notifications(self):
+        def call(_c, _s, _p, _i, method, params, inv):
+            if method == "Notify":
+                app, old, _icon, title, body = params.unpack()[:5]
+                self.nid += 1
+                self.tell(ev="notify", app=app, title=title, text=re.sub(r"<[^>]+>", "", body))
+                inv.return_value(GLib.Variant("(u)", (old or self.nid,)))
+            elif method == "GetCapabilities":
+                inv.return_value(GLib.Variant("(as)", (["body"],)))
+            elif method == "GetServerInformation":
+                inv.return_value(GLib.Variant("(ssss)", ("Updraft", "Updraft", "1", "1.2")))
+            else:
+                inv.return_value(None)
+        node = Gio.DBusNodeInfo.new_for_xml(NOTIFY).interfaces[0]
+        Gio.bus_own_name(Gio.BusType.SESSION, "org.freedesktop.Notifications", Gio.BusNameOwnerFlags.REPLACE, lambda c, _n: c.register_object("/org/freedesktop/Notifications", node, call, None, None), None, None)
+
+    def helped(self, *args):
+        return backend.helper(*args, progress=lambda p: GLib.idle_add(lambda: self.tell(ev="progress", op=args[0], what=args[1] if len(args) > 1 else "", **p) and False))
+
+
+# What the page may ask for. MAIN runs with the user interface, ASYNC in the background.
+MAIN = {
+    "shape": Shell.shape, "focus": Shell.focus, "strut": Shell.strut, "raise": Shell.raise_app, "launch": Shell.launch, "open": Shell.open_path,
+    "window": Shell.window_op, "programs": Shell.programs,
+    "lock": lambda s: backend.run("light-locker-command", "--lock") and None,
+}
+ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
+    "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
+    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "recheck", "deactivate", "power")}
+ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),
+             depot=lambda s: json.loads((BASE / "depot.json").read_text()), password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    GLib.set_prgname("updraft-shell")
+    sys.exit(Shell().run([]))

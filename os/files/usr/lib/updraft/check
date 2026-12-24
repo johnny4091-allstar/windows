@@ -1,0 +1,3 @@
+#!/bin/sh
+# Its own file, so looking for updates needs no password while installing them does.
+exec /usr/lib/updraft/helper check

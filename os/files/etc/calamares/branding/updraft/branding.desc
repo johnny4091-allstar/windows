@@ -1,0 +1,28 @@
+---
+componentName: updraft
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 900px,600px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+strings:
+  productName: "Updraft"
+  shortProductName: "Updraft"
+  version: "@VERSION@"
+  shortVersion: "@VERSION@"
+  versionedName: "Updraft @VERSION@"
+  shortVersionedName: "Updraft @VERSION@"
+  bootloaderEntryName: "Updraft"
+images:
+  productLogo: "logo.png"
+  productIcon: "logo.png"
+  productWelcome: "welcome.png"
+slideshow: "show.qml"
+slideshowAPI: 2
+style:
+  SidebarBackground: "#07383c"
+  SidebarText: "#d9f2ea"
+  SidebarTextCurrent: "#ffffff"
+  SidebarBackgroundCurrent: "#0b6b68"
