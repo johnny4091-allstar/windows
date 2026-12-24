@@ -165,7 +165,8 @@ def saver(on=None):
     if on is not None:
         run("powerprofilesctl", "set", "power-saver" if on else "balanced", check=True)
     try:
-        return run("powerprofilesctl", "get", timeout=4).strip() == "power-saver"
+        # Asked every few seconds, so not through powerprofilesctl, which starts Python each time.
+        return "power-saver" in run("busctl", "get-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles", "net.hadess.PowerProfiles", "ActiveProfile", timeout=4)
     except Problem:
         return False
 

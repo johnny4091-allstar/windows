@@ -10,7 +10,11 @@ xfsettingsd &
 xfwm4 --replace &
 lxpolkit &
 thunar --daemon &
-[ -d /run/live/medium ] || light-locker --lock-on-suspend --late-locking &
+if [ -d /run/live/medium ]; then
+  xset s off -dpms   # keep the screen on while installing
+else
+  light-locker --lock-on-suspend --late-locking &
+fi
 n=0
 while [ $n -lt 5 ]; do
   began=$(date +%s)
