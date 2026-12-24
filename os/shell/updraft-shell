@@ -105,10 +105,13 @@ class Shell(Gtk.Application):
         w.set_type_hint(hint)
         w.set_wmclass("updraft-shell", "Updraft")
         visual = w.get_screen().get_rgba_visual()
-        if visual:
-            w.set_visual(visual)
-        w.set_app_paintable(True)
-        view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
+        if hint == Gdk.WindowTypeHint.DESKTOP:
+            view.set_background_color(Gdk.RGBA(.027, .22, .235, 1))
+        else:
+            if visual:
+                w.set_visual(visual)
+            w.set_app_paintable(True)
+            view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
         w.add(view)
         w.connect("delete-event", lambda *_: True)
         return w

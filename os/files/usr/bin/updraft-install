@@ -1,0 +1,3 @@
+#!/bin/sh
+# pkexec refuses to start when its own parent has gone, so this stays running until the installer closes.
+pkexec /usr/bin/calamares
