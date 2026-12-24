@@ -46,6 +46,7 @@ close_system; trap - EXIT
 (cd "$I" && find live boot EFI .disk -type f ! -name eltorito.img -print0 | sort -z | xargs -0 -P4 -n8 sha256sum > sha256sum.txt)
 rm -f "$WORK/efi.img"; mkfs.vfat -C -n UPDRAFT-EFI "$WORK/efi.img" 8192 >/dev/null
 mmd -i "$WORK/efi.img" ::/EFI ::/EFI/boot; mcopy -i "$WORK/efi.img" "$I"/EFI/boot/*.efi ::/EFI/boot/
+rm -f "$OUT"
 xorriso -as mkisofs -quiet -iso-level 3 -r -J -joliet-long -volid "UPDRAFT" -o "$OUT" \
   -b boot/grub/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
   --grub2-mbr "$WORK/boot_hybrid.img" -partition_offset 16 --mbr-force-bootable \
