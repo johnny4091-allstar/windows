@@ -5,7 +5,7 @@ node "$HERE/assets.mjs" "$P"
 mkdir -p "$P/usr/share/updraft/shell" "$P/usr/share/fonts/truetype/updraft" "$P/usr/share/doc/updraft-desktop"
 mv "$P/boot/grub-background.png" "$P/usr/share/updraft/grub.png"; rmdir "$P/boot"
 install -m755 "$HERE/shell/updraft-shell" "$P/usr/bin/"
-install -m755 "$HERE/shell/helper" "$P/usr/lib/updraft/"
+install -m755 "$HERE/shell/helper" "$HERE/shell/password" "$P/usr/lib/updraft/"
 install -m644 "$HERE/shell/backend.py" "$P/usr/lib/updraft/"
 install -m644 "$HERE/shell/depot.json" "$P/usr/share/updraft/"
 for f in art core cloud apps settings games start; do install -m644 "$ROOT/preview/$f.js" "$P/usr/share/updraft/shell/"; done

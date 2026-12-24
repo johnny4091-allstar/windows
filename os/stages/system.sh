@@ -3,7 +3,7 @@
 SYS="$WORK/sys"; DEB="$WORK/updraft-desktop_${VERSION}_all.deb"
 . "$HERE/stages/mount.sh"
 trap 'close_system' EXIT
-rm -rf "$UP"; open_system
+close_system; rm -rf "$UP"; open_system
 cp "$DEB" "$SYS/tmp/desktop.deb"; grep -v "^#" "$HERE/packages.list" | tr -s " \n" "  " > "$SYS/tmp/packages"
 in_system bash -e <<'EOF'
 cat > /etc/apt/sources.list.d/debian.sources <<'S'

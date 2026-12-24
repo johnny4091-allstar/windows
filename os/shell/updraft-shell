@@ -417,7 +417,7 @@ ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
     "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "recheck", "deactivate", "power")}
 ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),
-             depot=lambda s: json.loads((BASE / "depot.json").read_text()), password=lambda s, new: backend.helper("password", stdin=new) and True)
+             depot=lambda s: json.loads((BASE / "depot.json").read_text()), password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
 
 if __name__ == "__main__":
     signal.signal(signal.SIGINT, signal.SIG_DFL)
