@@ -39,13 +39,24 @@ Until step 1 is done, the system works without a key and says so in Settings.
 
 What a key controls: new versions of Updraft. After the trial, the computer, the files on it and security fixes keep working. The programs inside, such as Linux and Firefox, are open source and stay free to use. Someone determined can get around the key check.
 
+## Faster uploads
+
+Updraft sends data with BBR, which is part of Linux, instead of the usual method. Measured between simulated machines on a 20 Mbit/s upload line with 40 ms delay:
+
+| Line | Usual method | Updraft |
+| --- | --- | --- |
+| Weak, 1% of data lost | 4 Mbit/s | 17.5 Mbit/s |
+| Clean | 19 Mbit/s, 115 ms wait for other traffic | 18 Mbit/s, 56 ms wait |
+
+So it helps most on weak Wi-Fi and long distances. It cannot make a connection faster than what the internet provider sells. It can be turned off in Settings, Network.
+
 ## What is where
 
 | Path | What it is |
 | --- | --- |
 | `shell/updraft-shell` | The desktop program: windows, rail, launcher, notifications |
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
-| `shell/helper` | The only part that runs as administrator: updates and App Depot |
+| `shell/helper`, `shell/password` | The only parts that run as administrator: updates, App Depot, changing your password |
 | `shell/native*.js`, `os.css` | Connects the screens in `../preview` to the real computer |
 | `files/` | Settings copied into the system: sign-in screen, shortcuts, installer |
 | `assets.mjs` | Draws icons, wallpapers, window frames and the start-up screen |
