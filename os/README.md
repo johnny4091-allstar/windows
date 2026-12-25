@@ -1,8 +1,8 @@
-# Updraft: the installable system
+# The Updraft system
 
 A Debian 13 system with the Updraft desktop, built into one ISO, and a Windows program that installs it.
 
-## What customers do
+## Install Updraft
 
 1. Download `Updraft-Setup.exe` on a Windows 10 or 11 PC and open it.
 2. Choose **Install on this computer** or **Make a USB stick**.
@@ -49,7 +49,7 @@ It stops without changing anything if that version is already out. It only runs 
 
 The button does not send updates. Updates for computers that already run Updraft are made with `updraft-maker`, below.
 
-## Release updates and sell keys
+## Send updates and sell license keys
 
 `os/maker/updraft-maker` does both. Run it without arguments for help. In short:
 
