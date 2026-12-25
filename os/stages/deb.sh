@@ -65,3 +65,5 @@ EOF
 chmod 755 "$P/DEBIAN/"p*; chmod -R u=rwX,go=rX "$P"
 DEB="$WORK/updraft-desktop_${VERSION}_all.deb"
 dpkg-deb --root-owner-group -Zxz -b "$P" "$DEB"
+# The icon for Updraft Setup on Windows.
+rsvg-convert -w 256 -h 256 "$P/usr/share/icons/hicolor/scalable/apps/updraft.svg" | convert png:- -define icon:auto-resize=256,64,48,32,24,16 "$WORK/updraft.ico"

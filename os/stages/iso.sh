@@ -25,7 +25,11 @@ fi
 set menu_color_normal=light-gray/black
 set menu_color_highlight=white/cyan
 set args="boot=live components username=updraft hostname=updraft user-fullname=Updraft locales=en_US.UTF-8"
-menuentry "Try or install Updraft" {
+menuentry "Install Updraft" {
+  linux /live/vmlinuz $args updraft.install quiet splash
+  initrd /live/initrd.img
+}
+menuentry "Try Updraft without installing" {
   linux /live/vmlinuz $args quiet splash
   initrd /live/initrd.img
 }

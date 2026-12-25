@@ -1,16 +1,27 @@
 # Updraft: the installable system
 
-A Debian 13 system with the Updraft desktop, built into one ISO that starts from a USB drive.
+A Debian 13 system with the Updraft desktop, built into one ISO, and a Windows program that installs it.
 
-## Put it on a USB drive
+## What customers do
 
-1. Get the ISO, and a USB drive of 4 GB or more. **Everything on the drive is erased.**
-2. On Windows, use [Rufus](https://rufus.ie) and choose "DD image" if it asks. On any system, [balenaEtcher](https://etcher.balena.io) also works.
-3. Restart with the drive plugged in and open the boot menu (often F12, F10, F9 or Esc right after switching on).
-4. Choose "Try or install Updraft". Trying it changes nothing on the computer.
-5. "Install Updraft" on the desktop puts it on the disk. Back up first. "Erase disk" deletes Windows and all files on that disk.
+1. Download `Updraft-Setup.exe` on a Windows 10 or 11 PC and open it.
+2. Choose **Install on this computer** or **Make a USB stick**.
 
-It needs a 64-bit Intel or AMD computer, 2 GB of memory (4 GB is better) and 12 GB of disk space. Secure Boot can stay on.
+**Install on this computer** needs no stick. The computer restarts into the Updraft installer, which asks whether to replace Windows or keep it beside Updraft.
+
+**Make a USB stick** is for another computer, or a new one with nothing on it. Plug the stick in, switch the computer on while tapping F12 (on some F9, F10, F11 or Esc), and choose the stick. The installer opens by itself.
+
+Replacing Windows deletes everything on that disk, so customers must copy their files elsewhere first. Setup asks them to confirm that.
+
+It needs a 64-bit Intel or AMD computer, 4 GB of memory (2 GB is enough with a stick) and a 16 GB disk. Secure Boot can stay on. Older computers without UEFI use the stick.
+
+People on a Mac or Linux can write the ISO to a stick with [balenaEtcher](https://etcher.balena.io).
+
+### Before you sell it
+
+- **Warning screen.** Windows shows "Windows protected your PC" for programs without a code-signing certificate. Customers can choose More info, then Run anyway. A certificate is bought from a certificate company, and the warning fades as more people download the signed program.
+- **Download place.** While this repository is private, customers cannot reach its Releases page. Put the file on your own website, or make the releases public.
+- **Try it first.** Setup has not yet run on a real Windows PC. Try both choices on a spare one.
 
 ## Build it
 
@@ -20,21 +31,23 @@ On Debian 13 or Ubuntu 24.04, as root, with about 15 GB free:
     mkdir -p ~/.fonts && cp os/fonts/*.ttf ~/.fonts/ && fc-cache
     os/build.sh
 
-The ISO is written to `/var/tmp/updraft-build`. After a change to the desktop only, `os/build.sh deb system iso` skips the download.
+`os/build.sh setup` then puts that ISO inside `Updraft-Setup.exe`. It also needs the .NET SDK, version 8 or newer.
+
+Both are written to `/var/tmp/updraft-build`. After a change to the desktop only, `os/build.sh deb system iso` skips the download.
 
 Ubuntu 24.04 ships old Debian keys, so the download is refused. Install the current `debian-archive-keyring` package from Debian, or point `KEYS` at its keyring. Do not turn signature checks off.
 
 ## The release button
 
-GitHub can build the ISO and put it on the Releases page, with nothing to install:
+GitHub can build `Updraft-Setup.exe` and the ISO and put them on the Releases page, with nothing to install:
 
 1. For a new version, first put a higher number in `os/VERSION` on `main`.
 2. On GitHub, open Actions, choose "Release Updraft", press "Run workflow" and confirm.
-3. When it finishes, the ISO is on the Releases page under that number.
+3. When it finishes, both are on the Releases page under that number.
 
 It stops without changing anything if that version is already out. It only runs when someone presses it. While the repository is private, only people with access to it can download from the Releases page, and each run uses some of the account's GitHub Actions minutes.
 
-The button makes the ISO only. Updates for computers that already run Updraft are made with `updraft-maker`, below.
+The button does not send updates. Updates for computers that already run Updraft are made with `updraft-maker`, below.
 
 ## Release updates and sell keys
 
@@ -73,6 +86,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `files/` | Settings copied into the system: sign-in screen, shortcuts, installer |
 | `assets.mjs` | Draws icons, wallpapers, window frames and the start-up screen |
 | `packages.list` | Everything installed from Debian |
+| `setup/` | Updraft Setup, the Windows program customers download |
 | `stages/` | The build steps |
 
 "Updraft" is a working name. Check that it is free to use as a trademark before selling.

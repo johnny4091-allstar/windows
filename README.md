@@ -2,7 +2,7 @@
 
 Updraft, an original desktop operating system built on Debian Linux.
 
-- `os/` builds the real system: an ISO that starts from a USB drive and can be installed. See [os/README.md](os/README.md).
+- `os/` builds the real system and `Updraft-Setup.exe`, the one file customers download to install it. See [os/README.md](os/README.md).
 - `preview/` is a clickable version that runs in a browser. The real desktop uses the same files.
 
 ## The preview

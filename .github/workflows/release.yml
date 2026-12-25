@@ -1,5 +1,5 @@
 # The release button: Actions > Release Updraft > Run workflow.
-# It builds the ISO from the code and publishes it on the Releases page under the number in os/VERSION.
+# It builds the ISO and Updraft Setup for Windows from the code, and publishes both on the Releases page under the number in os/VERSION.
 name: Release Updraft
 
 on:
@@ -54,7 +54,11 @@ jobs:
             /src/os/build.sh
           '
 
-      - name: Publish it on the Releases page
+      # One program with the ISO inside: what customers download. The runner already has dotnet.
+      - name: Build Updraft Setup for Windows
+        run: os/build.sh setup
+
+      - name: Publish on the Releases page
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -62,13 +66,17 @@ jobs:
         run: |
           cd "$WORK"
           iso="updraft-$VERSION-amd64.iso"
-          sha256sum -c "$iso.sha256"
+          sha256sum -c "$iso.sha256" Updraft-Setup.exe.sha256
           {
             [ -z "$NOTES" ] || printf '%s\n\n' "$NOTES"
-            echo "Write the ISO to a USB drive of 4 GB or more with [Rufus](https://rufus.ie), then restart from the drive. This erases the USB drive."
+            echo "**On a Windows 10 or 11 PC:** download \`Updraft-Setup.exe\` and open it. It can install Updraft on that computer, or make a USB stick for another one. If Windows says it does not recognize the app, choose More info, then Run anyway."
             echo
-            echo "Back up before installing: \"Erase disk\" deletes everything on that disk, including Windows."
+            echo "**On a Mac or Linux:** download the ISO and write it to a USB stick with [balenaEtcher](https://etcher.balena.io)."
             echo
-            echo "SHA-256: \`$(cut -d' ' -f1 "$iso.sha256")\`"
+            echo "Copy your files somewhere safe first. Replacing Windows deletes everything on that disk."
+            echo
+            echo "SHA-256 of \`Updraft-Setup.exe\`: \`$(cut -d' ' -f1 Updraft-Setup.exe.sha256)\`"
+            echo
+            echo "SHA-256 of the ISO: \`$(cut -d' ' -f1 "$iso.sha256")\`"
           } > notes.md
-          gh release create "v$VERSION" "$iso" "$iso.sha256" --target "$GITHUB_SHA" --title "Updraft $VERSION" --notes-file notes.md
+          gh release create "v$VERSION" Updraft-Setup.exe "$iso" Updraft-Setup.exe.sha256 "$iso.sha256" --target "$GITHUB_SHA" --title "Updraft $VERSION" --notes-file notes.md
