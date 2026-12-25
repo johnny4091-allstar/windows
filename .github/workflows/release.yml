@@ -1,0 +1,82 @@
+# The release button: Actions > Release Updraft > Run workflow.
+# It builds the ISO and Updraft Setup for Windows from the code, and publishes both on the Releases page under the number in os/VERSION.
+name: Release Updraft
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: What is new in this version (optional)
+        type: string
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      WORK: /home/runner/work/updraft-build
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check the version number
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version=$(cat os/VERSION)
+          if ! [[ $version =~ ^[0-9]+(\.[0-9]+){1,2}$ ]]; then
+            echo "::error::os/VERSION must hold a number such as 0.3.1. It holds: $version"; exit 1
+          fi
+          tags=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[].tag_name')
+          if grep -qxF "v$version" <<< "$tags"; then
+            echo "::error::Version $version is already on the Releases page. Put a higher number in os/VERSION, then run this again."; exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+
+      # Debian 13 has the right tools and current Debian keys. It needs --privileged and /dev to mount the system it is building.
+      # It never sees the GitHub token.
+      - name: Build the ISO
+        run: |
+          mkdir -p "$WORK"
+          docker run --rm --privileged -v /dev:/dev -v "$PWD:/src:ro" -v "$WORK:/work" -e WORK=/work debian:13 bash -euc '
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update -q
+            apt-get install -y -q --no-install-recommends mmdebstrap debian-archive-keyring xorriso squashfs-tools mtools \
+              dosfstools librsvg2-bin imagemagick grub-common dpkg-dev nodejs fontconfig xz-utils zstd mount
+            mkdir -p ~/.fonts; cp /src/os/fonts/*.ttf ~/.fonts/; fc-cache
+            /src/os/build.sh
+          '
+
+      # One program with the ISO inside: what customers download. The runner already has dotnet.
+      - name: Build Updraft Setup for Windows
+        run: os/build.sh setup
+
+      - name: Publish on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          cd "$WORK"
+          iso="updraft-$VERSION-amd64.iso"
+          sha256sum -c "$iso.sha256" Updraft-Setup.exe.sha256
+          {
+            [ -z "$NOTES" ] || printf '%s\n\n' "$NOTES"
+            echo "**On a Windows 10 or 11 PC:** download \`Updraft-Setup.exe\` and open it. It can install Updraft on that computer, or make a USB stick for another one. If Windows says it does not recognize the app, choose More info, then Run anyway."
+            echo
+            echo "**On a Mac or Linux:** download the ISO and write it to a USB stick with [balenaEtcher](https://etcher.balena.io)."
+            echo
+            echo "Copy your files somewhere safe first. Replacing Windows deletes everything on that disk."
+            echo
+            echo "SHA-256 of \`Updraft-Setup.exe\`: \`$(cut -d' ' -f1 Updraft-Setup.exe.sha256)\`"
+            echo
+            echo "SHA-256 of the ISO: \`$(cut -d' ' -f1 "$iso.sha256")\`"
+          } > notes.md
+          gh release create "v$VERSION" Updraft-Setup.exe "$iso" Updraft-Setup.exe.sha256 "$iso.sha256" --target "$GITHUB_SHA" --title "Updraft $VERSION" --notes-file notes.md
