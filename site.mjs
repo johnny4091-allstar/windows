@@ -1,7 +1,7 @@
 // Builds the update site from releases.json and the packages beside it. Render runs this after every release.
 //   SIGNING_SECRET=... node site.mjs [address]
 import {createHash, createPrivateKey, createPublicKey, sign} from 'node:crypto';
-import {copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 
 const secret = process.env.SIGNING_SECRET, address = (process.env.RENDER_EXTERNAL_URL || process.argv[2] || '').replace(/\/+$/, '');
 if (!secret || secret.length < 24) throw new Error('SIGNING_SECRET is missing or too short.');
@@ -21,9 +21,12 @@ const releases = JSON.parse(readFileSync('releases.json', 'utf8')).sort(newer).m
   return {version: r.version, title: r.title, notes: r.notes, at: r.at, package: {file, sha256: sha(readFileSync(file)).toString('hex')}};
 });
 const now = releases[0]; // missing until the first release: the site then only offers its key
-// keys: false means nobody needs a licence key yet. Updraft then installs new versions without asking for one.
-signed('updates.json', {store: {keys: false, price: '', url: '', trial: 14}, releases, at: now?.at || ''});
-signed('licences.json', {at: now?.at || '', active: []});
+// shop.json: keys (whether new versions need a licence key once the trial is over), trial (days), price and url (where to buy one).
+const read = (f, other) => existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : other;
+const shop = {keys: false, price: '', url: '', trial: 14, ...read('shop.json', {})};
+if (typeof shop.keys !== 'boolean' || !Number.isInteger(shop.trial) || shop.trial < 0 || (shop.url && !/^https:\/\/\S+$/.test(shop.url))) throw new Error('shop.json is not right.');
+signed('updates.json', {store: shop, releases, at: now?.at || ''});
+signed('licences.json', {at: now?.at || '', active: read('keys.json', []).filter(k => k.on).map(k => k.id).sort()});
 put('key.txt', pub + '\n');
 
 // For computers whose Updraft does not know this address yet. It is one function, so a broken download runs nothing.
