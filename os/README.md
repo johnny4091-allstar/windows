@@ -51,7 +51,9 @@ After that it uploads the new version to the update site and waits until compute
 
 ## How computers get a new version
 
-The update site is a free static site on Render, called `updraft-updates`. The release button puts the new version on the branch `updates`. Render sees that, signs it and offers it. Updraft computers look there shortly after signing in, every 6 hours, and when someone presses "Check for updates" in Settings.
+The update site is a free static site on Render, called `updraft-updates-anrc`. Its address is https://updraft-updates-anrc.onrender.com
+
+The release button puts the new version on the branch `updates`. Render sees that, signs it and offers it. Updraft computers look there shortly after signing in, every 6 hours, and when someone presses "Check for updates" in Settings.
 
 - `updates/send.sh` uploads a version. `updates/site.mjs` runs on Render and builds the site. `updates/check.mjs` looks at the site the way a computer does.
 - `files/etc/updraft/channel.json` holds the address and the public key. A computer accepts only what is signed with the matching secret.

@@ -9,7 +9,7 @@ const get = async f => {const r = await fetch(url + '/' + f, {cache: 'no-store',
 const look = async () => {
   const [body, sig] = [await get('updates.json'), await get('updates.json.sig')];
   if (!verify(null, body, pub, Buffer.from(String(sig), 'base64'))) throw new Error('updates.json is not signed with the key Updraft knows');
-  const r = JSON.parse(body).releases[0]; if (r.version !== version) throw new Error(`it still offers ${r.version}`);
+  const r = JSON.parse(body).releases[0]; if (r?.version !== version) throw new Error(`it still offers ${r?.version || 'nothing'}`);
   if (createHash('sha256').update(await get(r.package.file)).digest('hex') !== r.package.sha256) throw new Error('the package is damaged');
 };
 for (;;) try {await look(); console.log(`Computers with Updraft can now install ${version} from ${url}`); break}
