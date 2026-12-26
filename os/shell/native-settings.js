@@ -67,7 +67,7 @@ activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 char
 connect=()=>begin().catch(e=>{console.error('start: '+e.message);toast('Part of the desktop did not start',e.message)});
 const begin=async()=>{cloud.mode='live';cloud.owner=false;
   const [a,l,p]=await Promise.all([call('about'),call('licence'),call('programs')]);DATA.about=a;INFO.version=a.version;INFO.live=a.live;INFO.ready=l.ready;S.lic=l.lic;programs=p;recount().catch(()=>{});
-  desktop();look();await pull();setInterval(pull,10000);save();
+  desktop();look();warm();await pull();setInterval(pull,10000);save();
   S.start.filter(usable).forEach(k=>openApp(k));if(S.kbd)call('set_keyboard',S.kbd);
   if(!S.met){S.met=true;save();toast(INFO.live?'Welcome to Updraft':'Updraft is ready',INFO.live?'Look around freely. Your disk is not touched unless you choose Install.':'Press the Windows key to open the launcher.',INFO.live?'Install':'',INFO.live?()=>openApp('setup'):undefined)}
   const news2=async()=>{if(!INFO.ready||!INFO.online)return;try{await channel();const n=await call('recheck');S.lic=n.lic;save();changed();const r=latest();if(r&&S.told!==r.version){S.told=r.version;save();toast(`Updraft ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'))}}catch{}};

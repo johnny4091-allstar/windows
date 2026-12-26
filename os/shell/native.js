@@ -41,6 +41,8 @@ const pic=k=>{const id=APPS[k]?.prog||k;return APPS[k]&&ART[k]?ic(k):BY[id]?logo
 /* Put new content in a box but keep the pictures that are already there, so logos never blink while they load again. */
 const fill=(box,h,keep)=>{if(box.shows===h)return;box.shows=h;const t=box.ownerDocument.createElement('div');t.innerHTML=h;const used=new Set;for(const i of t.querySelectorAll('img')){const s=i.getAttribute('src'),o=keep.get(s);if(o&&!used.has(s)&&o.ownerDocument===box.ownerDocument)i.replaceWith(o);else keep.set(s,i);used.add(s)}box.replaceChildren(...t.childNodes)};
 const logoBox={rail:new Map,desk:new Map,launch:new Map,shop:new Map};putShop=(b,h)=>fill(b,h,logoBox.shop);
+/* Fetch the launcher's logos ahead of time, so none is blank when it opens. */
+const warm=()=>{const t=document.createElement('div'),m=logoBox.launch;t.innerHTML=appList().map(pic).join('')+extra().map(p=>pic(p.id)).join('');for(const i of t.querySelectorAll('img')){const s=i.getAttribute('src');if(!m.has(s))m.set(s,i)}};
 // One small file for each logo. WebKit sometimes leaves a gap when it cuts them out of one large picture.
 logoOf=p=>p.i===undefined?ic(p.art||'codec'):`<img class="pl" src="updraft://shell/logos/${p.i}.webp" alt="">`;
 const there=id=>programs.some(p=>p.id===id), nameOf=k=>APPS[k]?.t||programs.find(p=>p.id===k)?.name||'';
@@ -155,7 +157,7 @@ window.fromSystem=fromSystem;
 
 /* A program came or went. New ones get a dot in the launcher until they are opened for the first time. */
 const stocked=l=>{const was=new Set(programs.map(p=>p.id)),now=new Set(l.map(p=>p.id));if(JSON.stringify(l)===JSON.stringify(programs))return;programs=l;for(const i of now)if(!was.has(i))again[i]=(again[i]||0)+1;
-  S.fresh=[...S.fresh.filter(k=>APPS[k]||now.has(k)),...extra().map(p=>p.id).filter(k=>!was.has(k)&&!S.fresh.includes(k))];refresh()};
+  S.fresh=[...S.fresh.filter(k=>APPS[k]||now.has(k)),...extra().map(p=>p.id).filter(k=>!was.has(k)&&!S.fresh.includes(k))];refresh();warm()};
 
 /* ---------- pictures are saved as real files ---------- */
 savePicture=(name,data)=>call('save_picture',name,data).then(p=>toast('Picture saved',p,'Open',()=>ask('open',p)),x=>toast('Could not save',x.message));
