@@ -61,7 +61,19 @@ The release button puts the new version on the branch `updates`. Render sees tha
 - A computer with a version older than 0.3.3 does not know the address. The page of the update site shows one line to paste into its Terminal, once.
 - Only the small desktop package goes through Render, about 2 MB for each computer. `Updraft-Setup.exe` and the ISO stay on the Releases page.
 
-License keys are not switched on there yet, so new versions install without a key.
+## License keys
+
+The second button: open Actions, choose "License keys", press "Run workflow" and pick what to do.
+
+- **Make new keys:** write who it is for, such as "Order 1001". When the run is finished, open it. The key is on that page. Copy it, because the list only keeps its last 5 characters.
+- **Turn a key off or on:** give the key, or its last 5 characters.
+- **Show all keys:** the list, with who each one is for.
+
+A buyer opens Settings, then Licence, and types the key in. It works about a minute after the run has finished.
+
+What a key controls: new versions of Updraft, once the trial is over. The computer, the files on it and security fixes keep working without one. One key works on any number of computers. If a key gets around, turn it off and give the buyer a new one.
+
+The trial length, the price and the link to your shop are in `shop.json` on the branch `updates`. The names you write are in `keys.json` there, so do not make this repository public without removing them first, history included.
 
 ## Your own host instead, with license keys
 
@@ -109,7 +121,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
 | `shell/helper`, `shell/password` | The only parts that run as administrator: updates, App Depot, changing your password |
 | `shell/wine` | Opens a Windows program with Wine, or asks which one |
-| `updates/` | The update site and the upload to it. See above |
+| `updates/` | The update site, the upload to it and the license keys. See above |
 | `programs/` | The programs in App Depot. See above |
 | `shell/native*.js`, `os.css` | Connects the screens in `../preview` to the real computer |
 | `files/` | Settings copied into the system: sign-in screen, shortcuts, installer |

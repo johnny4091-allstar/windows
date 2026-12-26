@@ -81,7 +81,7 @@ It helps most on weak Wi-Fi and over long distances. It cannot go faster than th
 
 When you release a new version, every Updraft computer offers it and installs it with one click. Security fixes from Debian install by themselves every day. [How updates travel](os/README.md#how-computers-get-a-new-version)
 
-License keys can decide who gets new versions once a trial ends. Without a key, the computer, its files and security fixes keep working. Keys are built in but not switched on yet.
+License keys decide who gets new versions once the 14-day trial ends. Without a key, the computer, its files and security fixes keep working. [Make and manage keys](os/README.md#license-keys)
 
 ## Project status
 

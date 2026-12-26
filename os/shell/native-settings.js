@@ -61,6 +61,7 @@ const system=async what=>{if(UP.run)return;Object.assign(UP,{run:what,pct:0,text
 checkUpdates=()=>system('check');
 version=()=>INFO.version;gate=()=>{};offer=()=>{};
 trialLeft=()=>keysOn()?Math.max(0,Math.ceil(S.first/864e5+(+cloud.store.trial||0)-Date.now()/864e5)):Infinity;
+{const link=shopLink;shopLink=()=>cloud.store.url?link():''}
 findKey=async()=>null;watchKey=()=>{};
 activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 characters. That one has ${k.length}.`;if(!goodKey(k))return'That key has a typing mistake somewhere. Check each group and try again.';
   try{S.lic=(await call('activate',k)).lic}catch(e){return e.message}save();changed();toast('Updraft is activated','Thank you for buying a licence.');return''};

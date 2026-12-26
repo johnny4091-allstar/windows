@@ -1,0 +1,50 @@
+# The licence key button: Actions > License keys > Run workflow.
+# It changes the list of keys on the branch "updates" and waits until Updraft computers see the change.
+name: License keys
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        type: choice
+        options: [Make new keys, Turn a key off, Turn a key on, Show all keys]
+      who:
+        description: "New keys: who it is for, such as Order 1001"
+        type: string
+      count:
+        description: "New keys: how many"
+        type: number
+        default: 1
+      key:
+        description: "Off or on: the key, or its last 5 characters"
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  keys:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Change the list
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          CHOICE: ${{ inputs.action }}
+          WHO: ${{ inputs.who }}
+          COUNT: ${{ inputs.count }}
+          KEY: ${{ inputs.key }}
+        run: |
+          case $CHOICE in "Make new keys") ACTION=make;; "Turn a key off") ACTION=off;; "Turn a key on") ACTION=on;; *) ACTION=list;; esac
+          export ACTION
+          os/updates/keys.sh "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" show.md wait.txt
+          cat show.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Wait until Updraft computers see it
+        run: node os/updates/check.mjs os/files/etc/updraft/channel.json "$(cat wait.txt)" 12
