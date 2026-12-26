@@ -29,7 +29,7 @@ Object.assign(ART,{
   drift:['#e2813f','#7c2716',`<path ${W} d="M24.500 10.500c1 6 8 9 8 16.500a8.500 8.500 0 0 1-17 0c0-4 2.500-6 3.700-9 1.800 1 2.600 2.500 2.800 4 2-3 3-7 2.500-11.500Z"/><path fill="#c2541f" d="M24.200 25c.6 2.500 3.300 3.300 3.300 6a3.500 3.500 0 0 1-7 0c0-2.500 2.700-3.500 3.700-6Z"/>`],
   tide:['#2f86a8','#0f415a',`<circle ${L} opacity=".5" stroke-width="2.800" cx="24" cy="24" r="12"/><path ${W} d="M24 13.500 28.500 24a4.500 4.500 0 1 1-9 0Z"/>`],
   ridge:['#7a9a43','#3b5416',`<path ${H} d="M9.500 34 20 16l8 14 4-5 6.500 9Z"/><path ${W} d="m20 16 4.500 7.900-2.600 2-1.900-1.900-2.600 2.600-2-2Z"/><path ${W} opacity=".9" d="M9.500 33h29a1.500 1.500 0 0 1 0 3h-29a1.500 1.500 0 0 1 0-3Z"/>`]});
-const ic=k=>`<svg class="ic" viewBox="0 0 48 48" style="--t1:${ART[k][0]};--t2:${ART[k][1]}" aria-hidden="true">${ART[k][2]}</svg>`;
+let ic=k=>`<svg class="ic" viewBox="0 0 48 48" style="--t1:${ART[k][0]};--t2:${ART[k][1]}" aria-hidden="true">${ART[k][2]}</svg>`;
 const page=x=>`<svg viewBox="0 0 48 48" aria-hidden="true"><path class="pg" d="M10 8a4 4 0 0 1 4-4h14l11 11v25a4 4 0 0 1-4 4H14a4 4 0 0 1-4-4Z"/><path class="pf" d="M28 4v7a4 4 0 0 0 4 4h7Z"/>${x}</svg>`;
 const KIND={
   folder:'<svg viewBox="0 0 48 48" aria-hidden="true"><path class="f2" d="M5 13a4 4 0 0 1 4-4h9.300a4 4 0 0 1 2.900 1.200L24.500 14H39a4 4 0 0 1 4 4v8H5Z"/><path class="f1" d="M5 20a2 2 0 0 1 2-2h34a2 2 0 0 1 2 2v16a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4Z"/><path d="M6.500 19.500h35" stroke="#fff" stroke-opacity=".35" stroke-width="1.200" stroke-linecap="round"/></svg>',
@@ -47,7 +47,9 @@ const hex=c=>/^#[0-9a-f]{6}$/i.test(c)?c:'#0b6b68';
 const tint=p=>{const w=p.startsWith('rel:')&&wallOf(p);if(!w)return'';const a=hex(w.a),b=hex(w.b),m=(c,n,d)=>`color-mix(in srgb,${c} ${n}%,${d})`;return `--g1:${m(a,55,'#000')};--g2:${m(a,25,'#000')};--l1:${b};--l2:${m(b,60,a)};--m1:${a};--k1:${m(a,30,'#000')};--hi:${m(b,40,'#fff')}`};
 /* Wallpaper: folds of cloth, built by blending one curve into another and shading each strip. */
 let sid=0;
-const scene=p=>{const pic=picOf(p);if(pic)return `<img class="paperimg" src="${esc(pic)}" alt="">`;const n='s'+(++sid),N=7,
+/* Wallpaper packs come from App Depot, see depot.js. */
+let packOf=()=>'';
+const scene=p=>{const pic=picOf(p),pack=p.startsWith('pk:')&&packOf(p);if(pack)return pack;if(pic)return `<img class="paperimg" src="${esc(pic)}" alt="">`;const n='s'+(++sid),N=7,
   A=[-120,1040,420,1010,760,990,1720,700],B=[-120,60,470,420,1050,330,1720,-300],
   at=t=>A.map((a,i)=>a+(B[i]-a)*t+[0,0,-90,60,110,-70,0,0][i]*Math.sin(t*Math.PI*1.5)),
   f=v=>v.map(x=>x.toFixed(0)).join(' ');

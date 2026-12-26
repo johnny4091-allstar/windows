@@ -40,9 +40,19 @@ Microsoft, Windows, Word, Excel and PowerPoint are trademarks of Microsoft. Updr
 
 ### A desktop of its own
 
-Apps live on a rail at the edge of the screen, and one launcher finds apps, files and settings. Wallpaper, colors, icon style and the position of the rail can all be changed, by day or by night. Firefox, a file manager, a video player, notes, music, drawing and a calendar are included, along with three original games: Ember Drift, Tidelock and Ridge Claim. App Depot adds more, such as LibreOffice, VLC and GIMP.
+Apps live on a rail at the edge of the screen, and one launcher finds apps, files and settings. Wallpaper, colors, icon style and the position of the rail can all be changed, by day or by night. Firefox, a file manager, a video player, notes, music, drawing and a calendar are included, along with three original games: Ember Drift, Tidelock and Ridge Claim.
 
 <img src="docs/images/trio.png" alt="The Tidelock game, the Updraft launcher and the Ridge Claim game">
+
+### App Depot
+
+One place to add almost 400 apps, games and add-ons. Whatever is added appears on the desktop and in the launcher at once, with its own logo.
+
+- **Made for Updraft:** 34 apps and games such as Tasks, Budget, Piano, Chess and Solitaire, plus desktop widgets, wallpaper packs, icon shapes, falling snow and sounds.
+- **From other makers:** 340 programs and add-ons, such as LibreOffice, Google Chrome, Spotify, Discord, Steam and Blender. They come from Debian and Flathub and are downloaded when someone adds them.
+- **Windows programs:** Wine opens many 64-bit Windows programs, but not all of them.
+
+<img src="docs/images/depot.png" alt="App Depot with its categories and the logos of the programs that can be added">
 
 ### One download to install
 
@@ -75,9 +85,10 @@ Updates and keys start working once you [choose an address for them](os/README.m
 
 ## Project status
 
-Version 0.3.1 is a preview.
+Version 0.3.2 is a preview.
 
 - **Tested on simulated computers:** installing, starting and signing in on UEFI, Secure Boot and older BIOS computers, the USB stick, and updates.
+- **Tested in App Depot:** adding, opening and removing programs from both sources, and a program made for Windows. Not every one of the 340 has been opened.
 - **Not tested yet:** Updraft Setup on real Windows, keeping Windows beside Updraft, and real Wi-Fi, battery, sleep and graphics hardware.
 
 ## In this repository

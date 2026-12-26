@@ -1,4 +1,5 @@
 /* Wiring that runs once everything above is defined. */
+listen();
 document.addEventListener('keydown',e=>{if(e.key==='Escape')hide()});
 document.addEventListener('pointerdown',e=>{if(!e.target.closest('.sheet,.rail,.pill,#ctx'))hide()});
 addEventListener('resize',()=>{look();wins.forEach(put)});

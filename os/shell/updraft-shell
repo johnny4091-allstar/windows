@@ -37,6 +37,10 @@ NOTIFY = """<node><interface name='org.freedesktop.Notifications'>
 HIDDEN = re.compile(r"^(calamares|vim|python3|redshift|ktelnetservice|notification-daemon|nm-|blueman|thunar-|thunar|xfce4?-|org\.xfce\.mousepad-settings|org\.kde\.k(ded|iod|walletd)|org\.pulseaudio|xarchiver|xdg-|updraft-|debian-)")
 
 
+# Menu entries of the programs in App Depot. These always show, even when they were made for one particular desktop.
+DEPOT = {p["app"] for p in json.loads((BASE / "depot.json").read_text()) if "app" in p}
+
+
 class Shell(Gtk.Application):
     def __init__(self):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
@@ -80,7 +84,9 @@ class Shell(Gtk.Application):
             self.full_redraws()
         self.notifications()
         GLib.idle_add(self.watch_windows)
-        Gio.AppInfoMonitor.get().connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
+        # Keep the monitor: without a reference it is thrown away at once and new programs never show up.
+        self.monitor = Gio.AppInfoMonitor.get()
+        self.monitor.connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
 
     def full_redraws(self):
         """Without 3D, a small repaint of a see-through page loses everything around it, so ask the page to repaint whole.
@@ -199,6 +205,7 @@ class Shell(Gtk.Application):
 
     def icon(self, name):
         info = Gio.DesktopAppInfo.new(name) if name.endswith(".desktop") else None
+        Gtk.IconTheme.get_default().rescan_if_needed()
         gicon = (info and info.get_icon()) or Gio.ThemedIcon.new(name if not info else "application-x-executable")
         found = Gtk.IconTheme.get_default().lookup_by_gicon(gicon, 64, 0) or Gtk.IconTheme.get_default().lookup_icon("application-x-executable", 64, 0)
         if found and (found.get_filename() or "").endswith((".svg", ".png")):
@@ -293,8 +300,9 @@ class Shell(Gtk.Application):
     def programs(self):
         out = []
         for a in Gio.AppInfo.get_all():
-            if a.get_id() and (a.should_show() or a.get_id() == "updraft-install.desktop"):
-                out.append({"id": a.get_id(), "name": a.get_name(), "about": a.get_description() or "", "hide": bool(HIDDEN.match(a.get_id()))})
+            i = a.get_id()
+            if i and (a.should_show() or i in DEPOT or i == "updraft-install.desktop"):
+                out.append({"id": i, "name": a.get_name(), "about": a.get_description() or "", "hide": i not in DEPOT and bool(HIDDEN.match(i))})
         return sorted(out, key=lambda x: x["name"].lower())
 
     def app_of(self, win):
@@ -361,9 +369,19 @@ class Shell(Gtk.Application):
         info = Gio.DesktopAppInfo.new(desktop_id)
         if not info:
             raise backend.Problem("That program is not installed. Add it in App Depot.")
+        # The message bus only learns about a new program at the next sign-in, so start those the ordinary way.
+        if info.get_boolean("DBusActivatable") and desktop_id[:-8] not in self.activatable():
+            keys = GLib.KeyFile()
+            keys.load_from_file(info.get_filename(), GLib.KeyFileFlags.NONE)
+            keys.remove_key("Desktop Entry", "DBusActivatable")
+            info = Gio.DesktopAppInfo.new_from_keyfile(keys) or info
         ctx = Gdk.Display.get_default().get_app_launch_context()
         ctx.set_timestamp(GdkX11.x11_get_server_time(self.overlay.get_window()))
         return info.launch_uris([Gio.File.new_for_path(u).get_uri() for u in uris], ctx)
+
+    def activatable(self):
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        return bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListActivatableNames", None, None, 0, 2000, None).unpack()[0]
 
     def open_path(self, path):
         return Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
@@ -417,7 +435,7 @@ ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
     "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "recheck", "deactivate", "power")}
 ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),
-             depot=lambda s: json.loads((BASE / "depot.json").read_text()), password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
+             password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
 
 if __name__ == "__main__":
     signal.signal(signal.SIGINT, signal.SIG_DFL)

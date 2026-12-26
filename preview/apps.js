@@ -161,11 +161,7 @@ APPS.clock={t:'Clock',w:400,h:500,d:'Stopwatch, timer and world clock',draw(b,w)
    if(d.a==='tm'){if(T.end){T.left=lf()/1000;T.end=0}else if(T.left>0)T.end=Date.now()+T.left*1000}drawWin(w)}}};
 const timers=()=>{if(T.end&&Date.now()>=T.end){T.end=0;T.left=300;toast('Time is up','Your timer has finished.');[0,.3,.6].forEach(t=>tone(880,.22,t));redraw('clock')}};
 
-/* ---------- App Depot and Activity ---------- */
-const CORE=['files','settings','store','identity','desk'];
-APPS.store={t:'App Depot',w:560,h:600,d:'Add and remove apps',draw(b){
-  b.innerHTML=`<div class="depot">${ORDER.filter(k=>k!=='desk').map(k=>`<div>${ic(k)}<span><b>${APPS[k].t}</b><p>${APPS[k].d||''}</p></span>${CORE.includes(k)?'<span class="soft">Built in</span>':S.off.includes(k)?`<button class="btn p" data-on="${k}">Install</button>`:`<span class="row"><button class="btn" data-open="${k}">Open</button><button class="btn" data-rm="${k}">Remove</button></span>`}</div>`).join('')}</div><div class="tune" style="margin:0"><h4 style="margin:0;font-size:17px">Arriving with the installable system</h4><p>A web browser, email, an office suite and support for many Windows programs. These need a real machine, so they can't run in this preview.</p></div>`;
-  b.onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.open)return openApp(d.open);if(d.on)S.off=S.off.filter(x=>x!==d.on);if(d.rm){S.off.push(d.rm);S.start=S.start.filter(x=>x!==d.rm);shut(d.rm)}save();look();redraw('store');redraw('settings');redraw('games');toast(APPS[d.on||d.rm].t+(d.on?' installed':' removed'),d.on?'Find it in the launcher.':'You can add it back at any time.')}}};
+/* ---------- Activity ---------- */
 const born=Date.now();let fps=0;
 APPS.activity={t:'Activity',w:460,h:460,d:'See and close what is running',draw(b,w){const l=[...wins.values()];let raf,n=0,t0=performance.now();
   b.innerHTML=`<div class="pad"><div class="nums"><div><b data-fps>${fps||'–'}</b>frames a second</div><div><b>${l.length}</b>${l.length===1?'app':'apps'} open</div><div><b data-upt></b>running</div></div><table class="act"><thead><tr><th>App</th><th>State</th><th></th></tr></thead><tbody>${l.map(x=>`<tr><td><b>${APPS[x.id].t}</b></td><td>${x.min?'Hidden':'Showing'}</td><td><button class="btn" data-end="${x.id}">End</button></td></tr>`).join('')}</tbody></table><p class="soft">Saved data in this browser: ${size(JSON.stringify(S).length/1e6)}</p></div>`;

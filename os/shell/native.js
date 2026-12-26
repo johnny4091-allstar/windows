@@ -7,7 +7,7 @@ let native=[], programs=[];
 
 /* ---------- starting state: no sample files, uploads or networks ---------- */
 const DP=D0;
-D0=()=>({...DP(),fs:[{id:'docs',name:'Notes',kind:'folder',parent:'home',size:0,data:''},{id:'d1',name:'Welcome',kind:'doc',parent:'docs',size:.01,data:'Welcome to Updraft.\n\nThe launcher is at the top of the rail. Press the Windows key to open it.\nPress the clock for Wi-Fi, sound, battery and notifications.\nApp Depot installs an office suite, email, photo editing and more.'}],
+D0=()=>({...DP(),fs:[{id:'docs',name:'Notes',kind:'folder',parent:'home',size:0,data:''},{id:'d1',name:'Welcome',kind:'doc',parent:'docs',size:.01,data:'Welcome to Updraft.\n\nThe launcher is at the top of the rail. Press the Windows key to open it.\nPress the clock for Wi-Fi, sound, battery and notifications.\nApp Depot adds apps, games, widgets and wallpapers. What you add appears on the desktop and in the launcher.'}],
   queue:[],start:[],user:'',wifi:{on:false,net:'',known:[]},bt:{on:false,dev:[]},vol:50,off:[],side:'left',theme:'light'});
 S=D0();
 batt.none=true;
@@ -29,24 +29,29 @@ Object.assign(APPS,{
   shot:{t:'Screenshot',d:'Capture the screen',prog:'xfce4-screenshooter.desktop'},
   setup:{t:'Install Updraft',d:'Put Updraft on this computer',prog:'updraft-install.desktop'}});
 for(const k of ['lift','identity','desk'])delete APPS[k];
-ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','activity','drift','tide','ridge');
+ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','activity','drift','tide','ridge',...MORE);
 PIN.splice(0,PIN.length,'files','web','settings','store','games','notes','calendar');
-CORE.splice(0,CORE.length,'settings','store','activity');
+CORE.splice(0,CORE.length,'settings','store','activity');APPS.activity.c='tools';
 APPS.notes.d='Quick notes, saved as you type';
-usable=k=>!!APPS[k]&&!S.off.includes(k)&&(k!=='setup'||INFO.live)&&(!APPS[k].prog||programs.some(p=>p.id===APPS[k].prog));
+usable=k=>!!APPS[k]&&!S.off.includes(k)&&(!APPS[k].add||S.on.includes(k))&&(k!=='setup'||INFO.live)&&(!APPS[k].prog||programs.some(p=>p.id===APPS[k].prog));
 const ours=new Set(Object.values(APPS).map(a=>a.prog).filter(Boolean));
-const pic=k=>APPS[k]&&ART[k]?ic(k):`<img src="updraft://icon/${encodeURIComponent(APPS[k]?.prog||k)}" alt="">`;
+/* Programs from App Depot, by the name of their menu entry. Their logos come with Updraft, so they are there the moment a program is. */
+const BY=Object.fromEntries(PROGRAMS.filter(p=>p.app).map(p=>[p.app,p]));let drawn2=0;
+const pic=k=>{const id=APPS[k]?.prog||k;return APPS[k]&&ART[k]?ic(k):BY[id]?logoOf(BY[id]):`<img src="updraft://icon/${encodeURIComponent(id.startsWith('xid:')?'application-x-executable':id)}?${drawn2}" alt="">`};
+// One small file for each logo. WebKit sometimes leaves a gap when it cuts them out of one large picture.
+logoOf=p=>p.i===undefined?ic(p.art||'codec'):`<img class="pl" src="updraft://shell/logos/${p.i}.webp" alt="">`;
+const there=id=>programs.some(p=>p.id===id), nameOf=k=>APPS[k]?.t||programs.find(p=>p.id===k)?.name||'';
 const extra=()=>programs.filter(p=>!p.hide&&!ours.has(p.id));
 
 /* ---------- windows: each app gets one from the system's window manager ---------- */
-const dress=d=>{const r=d.documentElement;r.className=root.className;r.style.cssText=root.style.cssText;if(root.dataset.theme)r.dataset.theme=root.dataset.theme;else delete r.dataset.theme;['mono','calm','bottom'].forEach(c=>d.body.classList.toggle(c,document.body.classList.contains(c)))};
+const dress=d=>{const r=d.documentElement;r.className=root.className;r.style.cssText=root.style.cssText;d.body.dataset.shape=document.body.dataset.shape||'';if(root.dataset.theme)r.dataset.theme=root.dataset.theme;else delete r.dataset.theme;['mono','calm','bottom'].forEach(c=>d.body.classList.toggle(c,document.body.classList.contains(c)))};
 const child=(name,title,size,cls,html)=>{const v=window.open('about:blank#'+name,name,size);if(!v)return null;const d=v.document;
   d.open();d.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="${HOME}"><title>${esc(title)}</title><link rel="stylesheet" href="${HOME}style.css"><link rel="stylesheet" href="${HOME}os.css"></head><body class="${cls}">${html}</body></html>`);d.close();
   d.addEventListener('pointerdown',hide,true);dress(d);return v};
 topWin=()=>[...wins.values()].find(w=>w.active);
 focusWin=w=>{call('raise',w.id)};
-shut=id=>{const w=wins.get(id);if(!w)return;w.off?.();w.off=null;wins.delete(id);w.v.close();rail();redraw('activity')};
-openApp=(id,arg)=>{hide();const A=APPS[id];if(!A)return;if(A.prog)return void ask('launch',A.prog);
+shut=id=>{const w=wins.get(id);if(!w)return;w.off?.();w.off=null;w.gone?.();wins.delete(id);w.v.close();rail();redraw('activity')};
+openApp=(id,arg)=>{hide();const A=APPS[id];if(A||there(id))seen(id);if(!A||A.prog)return void(A||there(id)?ask('launch',A?.prog||id):0);
   let w=wins.get(id);if(w){if(arg!==undefined){w.arg=arg;drawWin(w)}focusWin(w);return w}
   const v=child('app_'+id,A.t,`width=${A.w},height=${A.h}`,'appwin','<div class="body"></div>');if(!v)return;
   w={id,v,min:false,max:false,active:true,z:0,arg,body:v.document.querySelector('.body')};w.el=w.body;
@@ -54,18 +59,24 @@ openApp=(id,arg)=>{hide();const A=APPS[id];if(!A)return;if(A.prog)return void as
   v.document.addEventListener('keydown',e=>{if(e.ctrlKey&&e.key==='w')shut(id)});
   wins.set(id,w);drawWin(w);rail();redraw('activity');return w};
 let back=null;
-const desktop=()=>{back=child('desktop','Desktop','width=800,height=600','desktop','<div id="paper"></div><div id="icons"></div>');if(!back)return;const d=back.document;
+const desktop=()=>{back=child('desktop','Desktop','width=800,height=600','desktop','<div id="paper"></div><canvas id="fx" hidden></canvas><div id="icons"></div><div id="widgets"></div>');if(!back)return;const d=back.document;
   $('#icons',d).onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.app==='bin'?ask('launch','updraft-bin.desktop'):openApp(b.dataset.app)};
-  d.addEventListener('contextmenu',e=>{e.preventDefault();hide();menu(e.screenX,e.screenY,[['Open Files',()=>openApp('files')],['Change wallpaper',()=>openApp('settings','personal')],['Display settings',()=>openApp('settings','display')],['Open Terminal',()=>openApp('term')],['Lock',lock]])})};
-let papered='';
+  d.addEventListener('contextmenu',e=>{if(e.target.closest('textarea'))return;e.preventDefault();hide();const own=e.target.closest('#icons [data-app]');if(own)return iconMenu(own.dataset.app,e.screenX,e.screenY);menu(e.screenX,e.screenY,[['Open Files',()=>openApp('files')],['Change wallpaper',()=>openApp('settings','personal')],['Display settings',()=>openApp('settings','display')],['Open Terminal',()=>openApp('term')],['Lock',lock]])})};
+desktopDoc=()=>back?.document;
+let papered='';const FIXED=['setup','files','web','settings','store','games','bin'];
+onDesktop=()=>[...FIXED.filter(k=>k==='bin'||usable(k)),...S.icons.filter(k=>!FIXED.includes(k)&&(APPS[k]?usable(k):there(k)))];
 icons=()=>{if(!back)return;const d=back.document;dress(d);const p=paperNow();if(p!==papered){$('#paper',d).innerHTML=scene(p);papered=p}
-  $('#icons',d).innerHTML=['setup','files','web','settings','store','games','bin'].filter(k=>k==='bin'||usable(k)).map(k=>`<button data-app="${k}">${k==='bin'?ic(k)+'Bin':pic(k)+APPS[k].t}</button>`).join('')};
+  const h=onDesktop().map(k=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${k==='bin'?ic(k):pic(k)}<span>${k==='bin'?'Bin':esc(nameOf(k))}</span></button>`).join('');if(h!==iconed)$('#icons',d).innerHTML=iconed=h};
+let iconed='';
+iconMenu=(k,x,y)=>{if(k==='bin')return;const p=APPS[k]?null:BY[k],mine2=S.icons.includes(k);
+  menu(x,y,[['Open',()=>openApp(k)],!FIXED.includes(k)&&(mine2?['Remove from desktop',()=>{S.icons=S.icons.filter(i=>i!==k);save();icons()}]:['Add to desktop',()=>{S.icons.push(k);save();icons()}]),p?SHOP.has(p)&&['Remove app',()=>{hide();SHOP.drop(p)}]:APPS[k]&&!APPS[k].prog&&!CORE.includes(k)&&['Remove app',()=>{hide();dropApp(k)}]])};
+moreGames=()=>[...ORDER.filter(k=>APPS[k]?.c==='games'&&!G3[k]&&usable(k)),...extra().map(p=>p.id).filter(k=>BY[k]?.c==='games')].map(k=>({k,t:nameOf(k),h:pic(k)}));
 
 /* ---------- rail, launcher, menus ---------- */
 const groups=()=>{const m=new Map();for(const w of native){const k=w.app||'xid:'+w.xid;if(!m.has(k))m.set(k,[]);m.get(k).push(w)}return m};
 rail=()=>{const G2=groups(),own=k=>APPS[k].prog?G2.get(APPS[k].prog):wins.has(k)&&[wins.get(k)];const pins=PIN.filter(usable),done=new Set(pins.map(k=>APPS[k].prog).filter(Boolean));
   const b=(k,t,h,l)=>`<button class="app ${l?'on':''} ${l&&l.some(w=>w.active)?'act':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${esc(k)}" aria-label="${esc(t)}" title="${esc(l?.length===1&&l[0].name||t)}">${h}</button>`;
-  $('#rail').innerHTML=`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+pins.map(k=>b(k,APPS[k].t,pic(k),own(k))).join('')+[...wins.keys()].filter(k=>!PIN.includes(k)).map(k=>b(k,APPS[k].t,ic(k),own(k))).join('')+[...G2].filter(([k])=>!done.has(k)).map(([k,l])=>{const o=Object.keys(APPS).find(a=>APPS[a].prog===k);return b(k,o?APPS[o].t:programs.find(p=>p.id===k)?.name||l[0].name,o?pic(o):`<img src="updraft://icon/${encodeURIComponent(k.startsWith('xid:')?'application-x-executable':k)}" alt="">`,l)}).join('');shape()};
+  $('#rail').innerHTML=`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+pins.map(k=>b(k,APPS[k].t,pic(k),own(k))).join('')+[...wins.keys()].filter(k=>!PIN.includes(k)).map(k=>b(k,APPS[k].t,ic(k),own(k))).join('')+[...G2].filter(([k])=>!done.has(k)).map(([k,l])=>{const o=Object.keys(APPS).find(a=>APPS[a].prog===k);return b(k,nameOf(o||k)||l[0].name,pic(o||k),l)}).join('');shape()};
 $('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go')return $('#launch').hidden?launch():hide();const k=t.dataset.app,l=groups().get(APPS[k]?.prog||k);hide();
   if(l){if(l.length===1)return void call('window',l[0].xid,l[0].active&&!l[0].min?'min':'show');const r=t.getBoundingClientRect();return menu(r.right+10,r.top,l.map(w=>[w.name,()=>call('window',w.xid,'show')]))}
   const w=wins.get(k);if(w)call('raise',k,w.active&&!w.min);else openApp(k)};
@@ -73,16 +84,16 @@ $('#rail').oncontextmenu=e=>{e.preventDefault();e.stopPropagation();const k=e.ta
   menu(e.clientX,e.clientY,[APPS[k]?.prog&&['New window',()=>openApp(k)],!l&&!wins.has(k)&&!APPS[k]?.prog&&['Open',()=>openApp(k)],(l||wins.has(k))&&['Close',()=>l?l.forEach(w=>call('window',w.xid,'close')):shut(k)]])};
 const HIDE=hide;
 hide=()=>{const open=!$('#launch').hidden||!$('#quick').hidden;HIDE();if(open)call('focus',false);shape()};
-const MENU=menu;menu=(...a)=>{MENU(...a);shape()};
+const MENU=menu;menu=(x,y,l)=>{MENU(x,y,l.filter(Boolean).map(([t,f])=>[t,()=>{f();shape()}]));shape()};
 launch=()=>{hide();$('#toasts').innerHTML='';const l=$('#launch');l.hidden=false;
   l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings" autocomplete="off" spellcheck="false"><div class="apps"></div><div class="recent"></div><div class="row" style="margin-top:14px"><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="sleep">Sleep</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
   let turn=0;const fill=async()=>{const q=$('#seek').value.trim(),s=q.toLowerCase(),mine2=++turn;
-    const a=appList().filter(k=>APPS[k].t.toLowerCase().includes(s)||s&&(APPS[k].d||'').toLowerCase().includes(s)).map(k=>`<button data-app="${k}">${pic(k)}${esc(APPS[k].t)}</button>`),p=extra().filter(p=>(p.name+' '+(s?p.about:'')).toLowerCase().includes(s)).map(p=>`<button data-prog="${esc(p.id)}"><img src="updraft://icon/${encodeURIComponent(p.id)}" alt="">${esc(p.name)}</button>`);
+    const a=appList().filter(k=>APPS[k].t.toLowerCase().includes(s)||s&&(APPS[k].d||'').toLowerCase().includes(s)).map(k=>[k,APPS[k].t]),p=extra().filter(p=>(p.name+' '+(s?p.about:'')).toLowerCase().includes(s)).map(p=>[p.id,p.name]);
     const st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(s)).slice(0,3):[],row=f=>st.map(([i,t])=>`<button data-s="${i}">${ic('settings')}<span>${t} settings</span></button>`).join('')+f.map(f=>`<button data-path="${esc(f.path)}">${KIND[f.dir?'folder':/^image/.test(f.kind)?'image':/^video/.test(f.kind)?'film':/^audio/.test(f.kind)?'audio':/zip|compressed|tar/.test(f.kind)?'zip':'doc']}<span>${esc(f.name)}</span></button>`).join('');
-    $('.apps',l).innerHTML=a.concat(p).join('');$('.recent',l).innerHTML=row([]);
+    $('.apps',l).innerHTML=appGrid(a.concat(p),pic,q);$('.recent',l).innerHTML=row([]);
     const f=await call('recent',q).catch(()=>[]);if(turn!==mine2||l.hidden)return;$('.recent',l).innerHTML=row(f)||(a.length+p.length?'':'<p class="soft">Nothing found.</p>')};
   fill();$('#seek').oninput=fill;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click();if(e.key==='Escape')hide()};shape();call('focus',true).then(()=>$('#seek')?.focus())};
-$('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;hide();if(d.app)openApp(d.app);if(d.prog)ask('launch',d.prog);if(d.s)openApp('settings',d.s);if(d.path)ask('open',d.path);if(d.p)({lock,boot,off:powerOff,sleep:()=>ask('power','suspend')})[d.p]()};
+$('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;hide();if(d.app)openApp(d.app);if(d.s)openApp('settings',d.s);if(d.path)ask('open',d.path);if(d.p)({lock,boot,off:powerOff,sleep:()=>ask('power','suspend')})[d.p]()};
 
 /* Only the visible parts of the overlay take clicks. With a panel open the whole screen does, so a press outside closes it. */
 let shapeT=0,shapeWas='';
@@ -134,11 +145,16 @@ const fromSystem=m=>{const w=wins.get(m.id);
   if(m.ev==='focus'&&w){w.active=m.on;if(m.on)w.min=false;rail()}
   if(m.ev==='state'&&w){w.min=m.min;rail()}
   if(m.ev==='windows'){native=m.list;rail();redraw('activity')}
-  if(m.ev==='programs'){programs=m.list;look();redraw('store')}
+  if(m.ev==='programs'){stocked(m.list);recount().then(()=>redraw('store'),()=>{})}
   if(m.ev==='toggle'){const q=m.what==='launcher'?'#launch':'#quick',was=m.what!=='none'&&$(q).hidden;hide();if(was)m.what==='launcher'?launch():quick()}
   if(m.ev==='notify')toast(m.title||m.app,m.text||'');
   if(m.ev==='progress')onProgress(m)};
 window.fromSystem=fromSystem;
 
-/* ---------- sketch saves a real picture ---------- */
-{const d=APPS.sketch.draw;APPS.sketch.draw=(b,w)=>{d(b,w);const c=b.onclick;b.onclick=e=>{if(e.target.closest('[data-a=save]'))return void call('save_picture','Sketch',$('canvas',b).toDataURL('image/png')).then(p=>toast('Picture saved',p,'Open',()=>ask('open',p)),x=>toast('Could not save',x.message));c(e)}}}
+/* A program came or went. New ones get a dot in the launcher until they are opened for the first time. */
+const stocked=l=>{const was=new Set(programs.map(p=>p.id)),now=new Set(l.map(p=>p.id));if(JSON.stringify(l)===JSON.stringify(programs))return;programs=l;drawn2++;
+  S.fresh=[...S.fresh.filter(k=>APPS[k]||now.has(k)),...extra().map(p=>p.id).filter(k=>!was.has(k)&&!S.fresh.includes(k))];refresh()};
+
+/* ---------- pictures are saved as real files ---------- */
+savePicture=(name,data)=>call('save_picture',name,data).then(p=>toast('Picture saved',p,'Open',()=>ask('open',p)),x=>toast('Could not save',x.message));
+{const d=APPS.sketch.draw;APPS.sketch.draw=(b,w)=>{d(b,w);const c=b.onclick;b.onclick=e=>{if(e.target.closest('[data-a=save]'))return void savePicture('Sketch',$('canvas',b).toDataURL('image/png'));c(e)}}}

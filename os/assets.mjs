@@ -4,7 +4,9 @@ const here = path.dirname(new URL(import.meta.url).pathname), out = path.resolve
 const read = f => fs.readFileSync(path.join(here, f), 'utf8');
 const ctx = vm.createContext({ console, S: { name: 'Updraft', mark: 'rise' }, esc: String, picOf: () => '', wallOf: () => null });
 const native = read('shell/native.js'), extra = native.slice(native.indexOf('const SVG='), native.indexOf('Object.assign(APPS'));
-vm.runInContext(read('../preview/art.js') + '\n' + extra + '\nglobalThis.X={MARKS,ART,KIND,G,scene}', ctx);
+// Apps that can be added later bring their own icon along, so run just enough of those files to collect them.
+const more = "const APPS={},MORE=[],setInterval=()=>0,extraApp=(k,a)=>{ART[k]=a};" + read('../preview/extras.js') + '\n' + read('../preview/arcade.js');
+vm.runInContext(read('../preview/art.js') + '\n' + extra + '\n{' + more + '}\nglobalThis.X={MARKS,ART,KIND,G,scene}', ctx);
 const { MARKS, ART, KIND, G, scene } = ctx.X;
 const save = (f, s) => { const p = path.join(out, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); return p };
 const png = (f, svg, w, h, ext = []) => { const p = path.join(out, f); fs.mkdirSync(path.dirname(p), { recursive: true }); execFileSync('rsvg-convert', ['-w', w, '-h', h, '-o', p, ...ext], { input: svg }) };

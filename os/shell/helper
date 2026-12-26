@@ -1,9 +1,10 @@
 #!/usr/bin/python3 -I
 """The only part that runs as administrator. It accepts a fixed set of actions and prints progress as JSON lines."""
-import base64, hashlib, json, os, re, subprocess, sys, tempfile, urllib.request
+import base64, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
 
-DEPOT = json.load(open("/usr/share/updraft/depot.json"))
-ALLOWED = {p for a in DEPOT for p in a["packages"]}
+SHARE = "/usr/share/updraft"
+MENU = "/usr/local/share/applications"
+DEPOT = {p["id"]: p for p in json.load(open(SHARE + "/depot.json"))}
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C.UTF-8", "HOME": "/root"}
 
 
@@ -29,6 +30,8 @@ def apt(*args, start=0, end=100, text="Working"):
     if p.wait():
         errors.seek(0)
         err = errors.read()
+        if "Packages need to be removed" in err:
+            stop("That program does not fit together with something already on this computer.")
         stop("Another program is installing software. Try again in a few minutes." if "lock" in err else "The download did not finish. Check your internet connection and free space.")
 
 
@@ -44,6 +47,99 @@ def signed(name):
     body, sig = get(name), get(name + ".sig")
     Ed25519PublicKey.from_public_bytes(base64.b64decode(c["key"])).verify(base64.b64decode(sig), body)
     return json.loads(body), c
+
+
+def removal(packages):
+    """Everything that would go together with these packages."""
+    out = subprocess.run(["apt-get", "-s", "-q", "remove", *packages], capture_output=True, text=True, env=ENV).stdout
+    return set(re.findall(r"^Remv (\S+)", out, re.M))
+
+
+# ---------- Flathub: programs that Debian does not carry ----------
+def flatpak():
+    import gi
+    gi.require_version("Flatpak", "1.0")
+    from gi.repository import Flatpak
+    return Flatpak, Flatpak.Installation.new_system(None)
+
+
+def has_flatpak():
+    return os.path.isdir("/var/lib/flatpak/repo") and shutil.which("flatpak", path=ENV["PATH"])
+
+
+def changes(F, inst, fill, start, end, text):
+    """Run one set of changes and report how far along it is."""
+    from gi.repository import GLib
+    t = F.Transaction.new_for_installation(inst, None)
+    t.set_no_interaction(True)
+    seen = {"now": -1, "total": 1}
+
+    def ready(tr):
+        seen["total"] = max(1, len(tr.get_operations()))
+        return True
+
+    def began(_t, _op, progress):
+        seen["now"] += 1
+        progress.set_update_frequency(400)
+        progress.connect("changed", moved)
+        moved(progress)
+
+    def moved(progress):
+        part = (seen["now"] + progress.get_progress() / 100) / seen["total"]
+        say(pct=round(start + (end - start) * min(1, part)), text=text)
+    t.connect("ready", ready)
+    t.connect("new-operation", began)
+    try:
+        fill(t)
+        if not t.is_empty():
+            t.run(None)
+    except GLib.Error as e:
+        if e.matches(F.Error.quark(), F.Error.ALREADY_INSTALLED):
+            return
+        print(e.message, file=sys.stderr)
+        stop("There is not enough free space for that program." if "space" in e.message.lower() else "The download did not finish. Check your internet connection and free space.")
+
+
+def flat_install(ref):
+    if not has_flatpak():
+        apt("update", end=5)
+        apt("install", "--no-remove", "flatpak", "gir1.2-flatpak-1.0", start=5, end=25, text="Getting ready")
+    F, inst = flatpak()
+    from gi.repository import GLib
+    if "flathub" not in [r.get_name() for r in inst.list_remotes(None)]:
+        inst.add_remote(F.Remote.new_from_file("flathub", GLib.Bytes.new(open(SHARE + "/flathub.flatpakrepo", "rb").read())), True, None)
+    changes(F, inst, lambda t: t.add_install("flathub", f"app/{ref}/{F.get_default_arch()}/stable", None), 25, 100, "Downloading")
+
+
+def flat_remove(ref):
+    F, inst = flatpak()
+    changes(F, inst, lambda t: t.add_uninstall(f"app/{ref}/{F.get_default_arch()}/stable"), 0, 70, "Removing")
+    # Shared parts that no other program needs any more.
+    changes(F, inst, lambda t: [t.add_uninstall(r.format_ref()) for r in inst.list_unused_refs(None, None)], 70, 100, "Removing")
+
+
+def flat_pending():
+    try:
+        F, inst = flatpak()
+        return [r for r in inst.list_installed_refs_for_update(None)]
+    except Exception as e:  # Flathub being away must not hide Debian's updates
+        print(e, file=sys.stderr)
+        return []
+
+
+# ---------- menu entries of our own, for programs that come without one ----------
+def menu(entry, add):
+    ours = f"{SHARE}/menu/{entry}"
+    if not entry or not os.path.isfile(ours):
+        return
+    if add:
+        os.makedirs(MENU, exist_ok=True)
+        shutil.copyfile(ours, f"{MENU}/{entry}")
+        os.chmod(f"{MENU}/{entry}", 0o644)
+    elif os.path.exists(f"{MENU}/{entry}"):
+        os.remove(f"{MENU}/{entry}")
+    if shutil.which("update-desktop-database", path=ENV["PATH"]):
+        subprocess.run(["update-desktop-database", "-q", MENU], env=ENV)
 
 
 def release(version):
@@ -74,20 +170,35 @@ def release(version):
 def main():
     op, args = sys.argv[1], sys.argv[2:]
     if op == "check":
-        apt("update", end=90)
-        say(pending=pending())
+        apt("update", end=80)
+        found = pending()
+        if has_flatpak():
+            found += [{"name": r.get_appdata_name() or r.get_name(), "version": "", "safe": False} for r in flat_pending()]
+        say(pending=found)
     elif op == "upgrade":
         apt("update", end=15)
-        apt("dist-upgrade", start=15, text="Installing")
+        flat = flat_pending() if has_flatpak() else []
+        apt("dist-upgrade", start=15, end=60 if flat else 100, text="Installing")
+        if flat:
+            F, inst = flatpak()
+            changes(F, inst, lambda t: [t.add_update(r.format_ref(), None, None) for r in flat], 60, 100, "Updating programs")
         say(done=True, restart=os.path.exists("/run/reboot-required") or os.path.exists("/var/run/reboot-required"))
     elif op in ("install", "remove"):
-        if not args or not set(args) <= ALLOWED:
+        p = DEPOT.get(args[0]) if len(args) == 1 else None
+        if not p:
             stop("That program is not in the App Depot list.")
-        if op == "install":
+        if "flat" in p:
+            flat_install(p["flat"]) if op == "install" else flat_remove(p["flat"])
+        elif op == "install":
             apt("update", end=15)
-        apt(op, *args, start=15 if op == "install" else 0, text="Installing" if op == "install" else "Removing")
-        if op == "remove":
-            apt("autoremove")
+            apt("install", "--no-remove", *p["packages"], start=15, text="Installing")
+        else:
+            if "updraft-desktop" in removal(p["packages"]):
+                stop("Updraft itself needs that program, so it stays.")
+            apt("remove", *p["packages"], end=80, text="Removing")
+            if "updraft-desktop" not in removal(["--auto-remove"]):
+                apt("autoremove", start=80, text="Removing")
+        menu(p.get("app"), op == "install")
         say(done=True)
     elif op == "release" and args and re.fullmatch(r"\d+(\.\d+){1,2}", args[0]):
         release(args[0])

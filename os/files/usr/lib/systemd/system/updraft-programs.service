@@ -1,0 +1,12 @@
+[Unit]
+Description=Update programs that came from Flathub
+ConditionPathExists=/var/lib/flatpak/repo
+ConditionPathExists=!/run/live/medium
+ConditionACPower=true
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+Nice=10
+ExecStart=/usr/bin/flatpak update --system --noninteractive --assumeyes
