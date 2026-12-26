@@ -36,8 +36,11 @@ APPS.notes.d='Quick notes, saved as you type';
 usable=k=>!!APPS[k]&&!S.off.includes(k)&&(!APPS[k].add||S.on.includes(k))&&(k!=='setup'||INFO.live)&&(!APPS[k].prog||programs.some(p=>p.id===APPS[k].prog));
 const ours=new Set(Object.values(APPS).map(a=>a.prog).filter(Boolean));
 /* Programs from App Depot, by the name of their menu entry. Their logos come with Updraft, so they are there the moment a program is. */
-const BY=Object.fromEntries(PROGRAMS.filter(p=>p.app).map(p=>[p.app,p]));let drawn2=0;
-const pic=k=>{const id=APPS[k]?.prog||k;return APPS[k]&&ART[k]?ic(k):BY[id]?logoOf(BY[id]):`<img src="updraft://icon/${encodeURIComponent(id.startsWith('xid:')?'application-x-executable':id)}?${drawn2}" alt="">`};
+const BY=Object.fromEntries(PROGRAMS.filter(p=>p.app).map(p=>[p.app,p])),again={};
+const pic=k=>{const id=APPS[k]?.prog||k;return APPS[k]&&ART[k]?ic(k):BY[id]?logoOf(BY[id]):`<img src="updraft://icon/${encodeURIComponent(id.startsWith('xid:')?'application-x-executable':id)}?${again[id]||0}" alt="">`};
+/* Put new content in a box but keep the pictures that are already there, so logos never blink while they load again. */
+const fill=(box,h,keep)=>{if(box.shows===h)return;box.shows=h;const t=box.ownerDocument.createElement('div');t.innerHTML=h;const used=new Set;for(const i of t.querySelectorAll('img')){const s=i.getAttribute('src'),o=keep.get(s);if(o&&!used.has(s)&&o.ownerDocument===box.ownerDocument)i.replaceWith(o);else keep.set(s,i);used.add(s)}box.replaceChildren(...t.childNodes)};
+const logoBox={rail:new Map,desk:new Map,launch:new Map,shop:new Map};putShop=(b,h)=>fill(b,h,logoBox.shop);
 // One small file for each logo. WebKit sometimes leaves a gap when it cuts them out of one large picture.
 logoOf=p=>p.i===undefined?ic(p.art||'codec'):`<img class="pl" src="updraft://shell/logos/${p.i}.webp" alt="">`;
 const there=id=>programs.some(p=>p.id===id), nameOf=k=>APPS[k]?.t||programs.find(p=>p.id===k)?.name||'';
@@ -66,8 +69,7 @@ desktopDoc=()=>back?.document;
 let papered='';const FIXED=['setup','files','web','settings','store','games','bin'];
 onDesktop=()=>[...FIXED.filter(k=>k==='bin'||usable(k)),...S.icons.filter(k=>!FIXED.includes(k)&&(APPS[k]?usable(k):there(k)))];
 icons=()=>{if(!back)return;const d=back.document;dress(d);const p=paperNow();if(p!==papered){$('#paper',d).innerHTML=scene(p);papered=p}
-  const h=onDesktop().map(k=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${k==='bin'?ic(k):pic(k)}<span>${k==='bin'?'Bin':esc(nameOf(k))}</span></button>`).join('');if(h!==iconed)$('#icons',d).innerHTML=iconed=h};
-let iconed='';
+  const h=onDesktop().map(k=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${k==='bin'?ic(k):pic(k)}<span>${k==='bin'?'Bin':esc(nameOf(k))}</span></button>`).join('');fill($('#icons',d),h,logoBox.desk)};
 iconMenu=(k,x,y)=>{if(k==='bin')return;const p=APPS[k]?null:BY[k],mine2=S.icons.includes(k);
   menu(x,y,[['Open',()=>openApp(k)],!FIXED.includes(k)&&(mine2?['Remove from desktop',()=>{S.icons=S.icons.filter(i=>i!==k);save();icons()}]:['Add to desktop',()=>{S.icons.push(k);save();icons()}]),p?SHOP.has(p)&&['Remove app',()=>{hide();SHOP.drop(p)}]:APPS[k]&&!APPS[k].prog&&!CORE.includes(k)&&['Remove app',()=>{hide();dropApp(k)}]])};
 moreGames=()=>[...ORDER.filter(k=>APPS[k]?.c==='games'&&!G3[k]&&usable(k)),...extra().map(p=>p.id).filter(k=>BY[k]?.c==='games')].map(k=>({k,t:nameOf(k),h:pic(k)}));
@@ -76,7 +78,7 @@ moreGames=()=>[...ORDER.filter(k=>APPS[k]?.c==='games'&&!G3[k]&&usable(k)),...ex
 const groups=()=>{const m=new Map();for(const w of native){const k=w.app||'xid:'+w.xid;if(!m.has(k))m.set(k,[]);m.get(k).push(w)}return m};
 rail=()=>{const G2=groups(),own=k=>APPS[k].prog?G2.get(APPS[k].prog):wins.has(k)&&[wins.get(k)];const pins=PIN.filter(usable),done=new Set(pins.map(k=>APPS[k].prog).filter(Boolean));
   const b=(k,t,h,l)=>`<button class="app ${l?'on':''} ${l&&l.some(w=>w.active)?'act':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${esc(k)}" aria-label="${esc(t)}" title="${esc(l?.length===1&&l[0].name||t)}">${h}</button>`;
-  $('#rail').innerHTML=`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+pins.map(k=>b(k,APPS[k].t,pic(k),own(k))).join('')+[...wins.keys()].filter(k=>!PIN.includes(k)).map(k=>b(k,APPS[k].t,ic(k),own(k))).join('')+[...G2].filter(([k])=>!done.has(k)).map(([k,l])=>{const o=Object.keys(APPS).find(a=>APPS[a].prog===k);return b(k,nameOf(o||k)||l[0].name,pic(o||k),l)}).join('');shape()};
+  fill($('#rail'),`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+pins.map(k=>b(k,APPS[k].t,pic(k),own(k))).join('')+[...wins.keys()].filter(k=>!PIN.includes(k)).map(k=>b(k,APPS[k].t,ic(k),own(k))).join('')+[...G2].filter(([k])=>!done.has(k)).map(([k,l])=>{const o=Object.keys(APPS).find(a=>APPS[a].prog===k);return b(k,nameOf(o||k)||l[0].name,pic(o||k),l)}).join(''),logoBox.rail);shape()};
 $('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go')return $('#launch').hidden?launch():hide();const k=t.dataset.app,l=groups().get(APPS[k]?.prog||k);hide();
   if(l){if(l.length===1)return void call('window',l[0].xid,l[0].active&&!l[0].min?'min':'show');const r=t.getBoundingClientRect();return menu(r.right+10,r.top,l.map(w=>[w.name,()=>call('window',w.xid,'show')]))}
   const w=wins.get(k);if(w)call('raise',k,w.active&&!w.min);else openApp(k)};
@@ -87,12 +89,12 @@ hide=()=>{const open=!$('#launch').hidden||!$('#quick').hidden;HIDE();if(open)ca
 const MENU=menu;menu=(x,y,l)=>{MENU(x,y,l.filter(Boolean).map(([t,f])=>[t,()=>{f();shape()}]));shape()};
 launch=()=>{hide();$('#toasts').innerHTML='';const l=$('#launch');l.hidden=false;
   l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings" autocomplete="off" spellcheck="false"><div class="apps"></div><div class="recent"></div><div class="row" style="margin-top:14px"><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="sleep">Sleep</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
-  let turn=0;const fill=async()=>{const q=$('#seek').value.trim(),s=q.toLowerCase(),mine2=++turn;
+  let turn=0;const find=async()=>{const q=$('#seek').value.trim(),s=q.toLowerCase(),mine2=++turn;
     const a=appList().filter(k=>APPS[k].t.toLowerCase().includes(s)||s&&(APPS[k].d||'').toLowerCase().includes(s)).map(k=>[k,APPS[k].t]),p=extra().filter(p=>(p.name+' '+(s?p.about:'')).toLowerCase().includes(s)).map(p=>[p.id,p.name]);
     const st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(s)).slice(0,3):[],row=f=>st.map(([i,t])=>`<button data-s="${i}">${ic('settings')}<span>${t} settings</span></button>`).join('')+f.map(f=>`<button data-path="${esc(f.path)}">${KIND[f.dir?'folder':/^image/.test(f.kind)?'image':/^video/.test(f.kind)?'film':/^audio/.test(f.kind)?'audio':/zip|compressed|tar/.test(f.kind)?'zip':'doc']}<span>${esc(f.name)}</span></button>`).join('');
-    $('.apps',l).innerHTML=appGrid(a.concat(p),pic,q);$('.recent',l).innerHTML=row([]);
+    fill($('.apps',l),appGrid(a.concat(p),pic,q),logoBox.launch);$('.recent',l).innerHTML=row([]);
     const f=await call('recent',q).catch(()=>[]);if(turn!==mine2||l.hidden)return;$('.recent',l).innerHTML=row(f)||(a.length+p.length?'':'<p class="soft">Nothing found.</p>')};
-  fill();$('#seek').oninput=fill;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click();if(e.key==='Escape')hide()};shape();call('focus',true).then(()=>$('#seek')?.focus())};
+  find();$('#seek').oninput=find;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click();if(e.key==='Escape')hide()};shape();call('focus',true).then(()=>$('#seek')?.focus())};
 $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;hide();if(d.app)openApp(d.app);if(d.s)openApp('settings',d.s);if(d.path)ask('open',d.path);if(d.p)({lock,boot,off:powerOff,sleep:()=>ask('power','suspend')})[d.p]()};
 
 /* Only the visible parts of the overlay take clicks. With a panel open the whole screen does, so a press outside closes it. */
@@ -152,7 +154,7 @@ const fromSystem=m=>{const w=wins.get(m.id);
 window.fromSystem=fromSystem;
 
 /* A program came or went. New ones get a dot in the launcher until they are opened for the first time. */
-const stocked=l=>{const was=new Set(programs.map(p=>p.id)),now=new Set(l.map(p=>p.id));if(JSON.stringify(l)===JSON.stringify(programs))return;programs=l;drawn2++;
+const stocked=l=>{const was=new Set(programs.map(p=>p.id)),now=new Set(l.map(p=>p.id));if(JSON.stringify(l)===JSON.stringify(programs))return;programs=l;for(const i of now)if(!was.has(i))again[i]=(again[i]||0)+1;
   S.fresh=[...S.fresh.filter(k=>APPS[k]||now.has(k)),...extra().map(p=>p.id).filter(k=>!was.has(k)&&!S.fresh.includes(k))];refresh()};
 
 /* ---------- pictures are saved as real files ---------- */

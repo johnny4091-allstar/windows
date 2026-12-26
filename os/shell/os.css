@@ -1,5 +1,5 @@
 /* On a real screen the page is see-through, and the status area sits at the foot of the rail. */
-@font-face{font-family:"Hanken Grotesk";src:url(hanken-grotesk.ttf) format("truetype");font-weight:100 900}
+@font-face{font-family:"Hanken Grotesk";src:url(hanken-grotesk.ttf) format("truetype");font-weight:100 900;font-display:swap}
 body.overlay{background:transparent}
 body.desktop{background:#07383c}
 body.appwin{background:var(--panel);color:var(--ink)}

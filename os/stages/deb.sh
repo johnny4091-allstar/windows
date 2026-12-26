@@ -14,6 +14,8 @@ install -m644 "$HERE/programs/flathub.flatpakrepo" "$P/usr/share/updraft/"
 mkdir "$P/usr/share/updraft/shell/logos"; convert "$ROOT/preview/programs.webp" -crop 96x96 +repage -quality 95 "$P/usr/share/updraft/shell/logos/%d.webp"
 for f in art programs core cloud apps settings games extras arcade depot start; do install -m644 "$ROOT/preview/$f.js" "$P/usr/share/updraft/shell/"; done
 install -m644 "$ROOT/preview/style.css" "$HERE"/shell/*.js "$HERE"/shell/*.css "$HERE"/shell/*.html "$P/usr/share/updraft/shell/"
+# The page runs all its scripts together, so check them together: one name used twice would leave an empty desktop.
+(cd "$P/usr/share/updraft/shell" && grep -o 'src="[a-z-]*\.js"' index.html | cut -d'"' -f2 | xargs cat > "$WORK/all.js") && node --check "$WORK/all.js"
 install -m644 "$HERE/fonts/"*.ttf "$P/usr/share/fonts/truetype/updraft/"
 ln -s "../../fonts/truetype/updraft/HankenGrotesk[wght].ttf" "$P/usr/share/updraft/shell/hanken-grotesk.ttf"
 { printf 'Updraft desktop: written for this project.\n\nHanken Grotesk font:\n\n'; cat "$HERE/fonts/OFL.txt"; } > "$P/usr/share/doc/updraft-desktop/copyright"
