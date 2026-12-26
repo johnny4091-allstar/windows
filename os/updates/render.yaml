@@ -1,0 +1,17 @@
+# The update site on Render. Render reads this from the branch "updates", which the release button fills.
+services:
+  - type: web
+    runtime: static
+    name: updraft-updates
+    buildCommand: node site.mjs
+    staticPublishPath: ./public
+    autoDeployTrigger: commit
+    headers:
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+    envVars:
+      # Render makes this up once and keeps it. Every update is signed with it, and Updraft computers accept nothing else.
+      # If this service or this value is deleted, existing computers can no longer be updated.
+      - key: SIGNING_SECRET
+        generateValue: true

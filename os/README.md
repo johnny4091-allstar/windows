@@ -47,11 +47,23 @@ GitHub can build `Updraft-Setup.exe` and the ISO and put them on the Releases pa
 
 It stops without changing anything if that version is already out. It only runs when someone presses it. While the repository is private, only people with access to it can download from the Releases page, and each run uses some of the account's GitHub Actions minutes.
 
-The button does not send updates. Updates for computers that already run Updraft are made with `updraft-maker`, below.
+After that it uploads the new version to the update site and waits until computers can install it. If only that last part fails, open the run and press "Re-run failed jobs".
 
-## Send updates and sell license keys
+## How computers get a new version
 
-`os/maker/updraft-maker` does both. Run it without arguments for help. In short:
+The update site is a free static site on Render, called `updraft-updates`. The release button puts the new version on the branch `updates`. Render sees that, signs it and offers it. Updraft computers look there shortly after signing in, every 6 hours, and when someone presses "Check for updates" in Settings.
+
+- `updates/send.sh` uploads a version. `updates/site.mjs` runs on Render and builds the site. `updates/check.mjs` looks at the site the way a computer does.
+- `files/etc/updraft/channel.json` holds the address and the public key. A computer accepts only what is signed with the matching secret.
+- That secret is `SIGNING_SECRET`, which Render made up itself. **Do not delete the site or that value on Render.** Without it, existing computers can no longer be updated. Keep a copy of it in a safe place.
+- A computer with a version older than 0.3.3 does not know the address. The page of the update site shows one line to paste into its Terminal, once.
+- Only the small desktop package goes through Render, about 2 MB for each computer. `Updraft-Setup.exe` and the ISO stay on the Releases page.
+
+License keys are not switched on there yet, so new versions install without a key.
+
+## Your own host instead, with license keys
+
+`os/maker/updraft-maker` makes updates and keys for any web host. It replaces the update site above, so choose one of the two. Run it without arguments for help. In short:
 
 1. `updraft-maker setup https://your-address`, then build the ISO again so it knows that address.
 2. Upload the folder `channel/public` to that address. Any ordinary web host will do.
@@ -95,7 +107,8 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
 | `shell/helper`, `shell/password` | The only parts that run as administrator: updates, App Depot, changing your password |
 | `shell/wine` | Opens a Windows program with Wine, or asks which one |
-| `programs/` | The programs in App Depot. See below |
+| `updates/` | The update site and the upload to it. See above |
+| `programs/` | The programs in App Depot. See above |
 | `shell/native*.js`, `os.css` | Connects the screens in `../preview` to the real computer |
 | `files/` | Settings copied into the system: sign-in screen, shortcuts, installer |
 | `assets.mjs` | Draws icons, wallpapers, window frames and the start-up screen |

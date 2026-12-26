@@ -1,12 +1,13 @@
 # The release button: Actions > Release Updraft > Run workflow.
 # It builds the ISO and Updraft Setup for Windows from the code, and publishes both on the Releases page under the number in os/VERSION.
+# Then it uploads the new version to the update site, where every Updraft computer finds it.
 name: Release Updraft
 
 on:
   workflow_dispatch:
     inputs:
       notes:
-        description: What is new in this version (optional)
+        description: What is new in this version. Put a semicolon between two things (optional)
         type: string
 
 permissions:
@@ -20,12 +21,15 @@ jobs:
     timeout-minutes: 120
     env:
       WORK: /home/runner/work/updraft-build
+    outputs:
+      version: ${{ steps.number.outputs.version }}
     steps:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
 
       - name: Check the version number
+        id: number
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -39,6 +43,7 @@ jobs:
             echo "::error::Version $version is already on the Releases page. Put a higher number in os/VERSION, then run this again."; exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
 
       # Debian 13 has the right tools and current Debian keys. It needs --privileged and /dev to mount the system it is building.
       # It never sees the GitHub token.
@@ -79,4 +84,28 @@ jobs:
             echo
             echo "SHA-256 of the ISO: \`$(cut -d' ' -f1 "$iso.sha256")\`"
           } > notes.md
-          gh release create "v$VERSION" Updraft-Setup.exe "$iso" Updraft-Setup.exe.sha256 "$iso.sha256" --target "$GITHUB_SHA" --title "Updraft $VERSION" --notes-file notes.md
+          gh release create "v$VERSION" Updraft-Setup.exe "$iso" Updraft-Setup.exe.sha256 "$iso.sha256" "updraft-desktop_${VERSION}_all.deb" --target "$GITHUB_SHA" --title "Updraft $VERSION" --notes-file notes.md
+
+  # A job of its own, so "Re-run failed jobs" can repeat the upload without building everything again.
+  updates:
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Upload it to the update site
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          gh release download "v$VERSION" --pattern "updraft-desktop_${VERSION}_all.deb"
+          os/updates/send.sh "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" "$VERSION" "updraft-desktop_${VERSION}_all.deb" "$NOTES"
+
+      - name: Wait until Updraft computers can install it
+        run: node os/updates/check.mjs os/files/etc/updraft/channel.json "$VERSION" 15

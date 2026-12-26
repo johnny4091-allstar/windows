@@ -80,7 +80,7 @@ def push_keys(rows):
 
 
 def push_feed(**change):
-    feed = load(PUB / "updates.json", {"store": {"price": "", "url": "", "trial": 14}, "releases": []})
+    feed = load(PUB / "updates.json", {"store": {"keys": True, "price": "", "url": "", "trial": 14}, "releases": []})
     feed.update(change)
     feed["at"] = now()
     publish("updates.json", feed)
@@ -138,7 +138,7 @@ def shop(a):
     if a.url and not a.url.startswith("https://"):
         fail("the shop link must start with https://")
     old = load(PUB / "updates.json", {}).get("store", {})
-    push_feed(store={"price": a.price if a.price is not None else old.get("price", ""), "url": a.url if a.url is not None else old.get("url", ""), "trial": a.trial if a.trial is not None else old.get("trial", 14)})
+    push_feed(store={"keys": True, "price": a.price if a.price is not None else old.get("price", ""), "url": a.url if a.url is not None else old.get("url", ""), "trial": a.trial if a.trial is not None else old.get("trial", 14)})
     print(f"Saved. Upload {PUB} again.")
 
 

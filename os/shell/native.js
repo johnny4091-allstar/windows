@@ -118,7 +118,9 @@ effects=()=>{document.body.classList.toggle('calm',PLAIN||S.calm||S.saver);root.
 const LOOK=look;let sideWas='',darkWas=null;
 look=()=>{LOOK();const dark=isDark();if(dark!==darkWas){darkWas=dark;call('theme',dark).catch(()=>{})}wins.forEach(w=>dress(w.v.document));if(sideWas!==S.side){sideWas=S.side;call('strut',S.side,84)}shape()};
 const BAR=statusBar;
-statusBar=()=>{BAR();const n=$('#note'),t=INFO.live?'Trying Updraft. Nothing is saved until you install it.':INFO.ready&&!licensed()?(trialLeft()>0?`Trial: ${trialLeft()} ${trialLeft()===1?'day':'days'} left`:'Not activated'):'';if(n.textContent!==t)n.textContent=t;if(n.hidden!==!t){n.hidden=!t;shape()}};
+/* Licence keys count only once the maker switches them on. Updates work without them. */
+function keysOn(){return !!INFO.ready&&cloud.store.keys===true}
+statusBar=()=>{BAR();const n=$('#note'),t=INFO.live?'Trying Updraft. Nothing is saved until you install it.':keysOn()&&!licensed()?(trialLeft()>0?`Trial: ${trialLeft()} ${trialLeft()===1?'day':'days'} left`:'Not activated'):'';if(n.textContent!==t)n.textContent=t;if(n.hidden!==!t){n.hidden=!t;shape()}};
 $('#note').onclick=()=>INFO.live?openApp('setup'):openApp('settings','licence');
 
 /* ---------- machine state ---------- */
