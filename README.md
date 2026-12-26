@@ -22,7 +22,7 @@ Updraft is a desktop operating system for everyday computers. It has its own loo
 - [Install Updraft](os/README.md#install-updraft)
 - [Build it from the code](os/README.md#build-it)
 - [Publish a release](os/README.md#the-release-button)
-- [Send updates and sell license keys](os/README.md#send-updates-and-sell-license-keys)
+- [How computers get a new version](os/README.md#how-computers-get-a-new-version)
 - [Updraft Office](office/README.md)
 - [Desktop preview for the browser](preview/README.md)
 
@@ -79,13 +79,13 @@ It helps most on weak Wi-Fi and over long distances. It cannot go faster than th
 
 ### Updates and license keys
 
-When you release a new version, every Updraft computer offers it and installs it with one click. Security fixes from Debian install by themselves every day. License keys decide who gets new versions once a trial ends. Without a key, the computer, its files and security fixes keep working.
+When you release a new version, every Updraft computer offers it and installs it with one click. Security fixes from Debian install by themselves every day. [How updates travel](os/README.md#how-computers-get-a-new-version)
 
-Updates and keys start working once you [choose an address for them](os/README.md#send-updates-and-sell-license-keys).
+License keys can decide who gets new versions once a trial ends. Without a key, the computer, its files and security fixes keep working. Keys are built in but not switched on yet.
 
 ## Project status
 
-Version 0.3.2 is a preview.
+Version 0.3.3 is a preview.
 
 - **Tested on simulated computers:** installing, starting and signing in on UEFI, Secure Boot and older BIOS computers, the USB stick, and updates.
 - **Tested in App Depot:** adding, opening and removing programs from both sources, and a program made for Windows. Not every one of the 340 has been opened.
