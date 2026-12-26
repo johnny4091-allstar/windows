@@ -1,8 +1,8 @@
 # One file that starts from a USB drive or DVD, on UEFI (Secure Boot included) and older BIOS computers.
-SYS="$WORK/sys"; I="$WORK/iso"; OUT=${OUT:-$WORK/updraft-$VERSION-amd64.iso}
+SYS="$WORK/sys"; I="$WORK/iso"; OUT=${OUT:-$WORK/upario-$VERSION-amd64.iso}
 . "$HERE/stages/mount.sh"; trap 'close_system' EXIT; open_system
 rm -rf "$I/boot" "$I/EFI" "$I/.disk"; mkdir -p "$I/boot/grub/i386-pc" "$I/boot/grub/fonts" "$I/EFI/boot" "$I/.disk"
-echo "Updraft $VERSION amd64" > "$I/.disk/info"
+echo "Upario $VERSION amd64" > "$I/.disk/info"
 in_system grub-mkimage -O i386-pc-eltorito -p /boot/grub -o /tmp/eltorito.img biosdisk iso9660 part_gpt part_msdos normal configfile search search_fs_file
 cp "$SYS/tmp/eltorito.img" "$I/boot/grub/"; cp "$SYS/usr/lib/grub/i386-pc/boot_hybrid.img" "$WORK/"
 cp "$SYS"/usr/lib/grub/i386-pc/*.{mod,lst} "$I/boot/grub/i386-pc/"
@@ -23,13 +23,13 @@ if loadfont /boot/grub/fonts/unicode.pf2; then
   background_image /boot/grub/grub.png
 fi
 set menu_color_normal=light-gray/black
-set menu_color_highlight=white/cyan
-set args="boot=live components username=updraft hostname=updraft user-fullname=Updraft locales=en_US.UTF-8"
-menuentry "Install Updraft" {
+set menu_color_highlight=white/blue
+set args="boot=live components username=upario hostname=upario user-fullname=Upario locales=en_US.UTF-8"
+menuentry "Install Upario" {
   linux /live/vmlinuz $args updraft.install quiet splash
   initrd /live/initrd.img
 }
-menuentry "Try Updraft without installing" {
+menuentry "Try Upario without installing" {
   linux /live/vmlinuz $args quiet splash
   initrd /live/initrd.img
 }
@@ -48,10 +48,10 @@ menuentry "Start from the computer's own disk" { exit }
 EOF
 close_system; trap - EXIT
 (cd "$I" && find live boot EFI .disk -type f ! -name eltorito.img -print0 | sort -z | xargs -0 -P4 -n8 sha256sum > sha256sum.txt)
-rm -f "$WORK/efi.img"; mkfs.vfat -C -n UPDRAFT-EFI "$WORK/efi.img" 8192 >/dev/null
+rm -f "$WORK/efi.img"; mkfs.vfat -C -n UPARIO-EFI "$WORK/efi.img" 8192 >/dev/null
 mmd -i "$WORK/efi.img" ::/EFI ::/EFI/boot; mcopy -i "$WORK/efi.img" "$I"/EFI/boot/*.efi ::/EFI/boot/
 rm -f "$OUT"
-xorriso -as mkisofs -quiet -iso-level 3 -r -J -joliet-long -volid "UPDRAFT" -o "$OUT" \
+xorriso -as mkisofs -quiet -iso-level 3 -r -J -joliet-long -volid "UPARIO" -o "$OUT" \
   -b boot/grub/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
   --grub2-mbr "$WORK/boot_hybrid.img" -partition_offset 16 --mbr-force-bootable \
   -append_partition 2 0xef "$WORK/efi.img" -appended_part_as_gpt \

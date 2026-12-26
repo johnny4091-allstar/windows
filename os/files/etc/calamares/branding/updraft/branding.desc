@@ -8,13 +8,13 @@ windowPlacement: center
 sidebar: widget
 navigation: widget
 strings:
-  productName: "Updraft"
-  shortProductName: "Updraft"
+  productName: "Upario"
+  shortProductName: "Upario"
   version: "@VERSION@"
   shortVersion: "@VERSION@"
-  versionedName: "Updraft @VERSION@"
-  shortVersionedName: "Updraft @VERSION@"
-  bootloaderEntryName: "Updraft"
+  versionedName: "Upario @VERSION@"
+  shortVersionedName: "Upario @VERSION@"
+  bootloaderEntryName: "Upario"
 images:
   productLogo: "logo.png"
   productIcon: "logo.png"
@@ -22,7 +22,7 @@ images:
 slideshow: "show.qml"
 slideshowAPI: 2
 style:
-  SidebarBackground: "#07383c"
-  SidebarText: "#d9f2ea"
+  SidebarBackground: "#080e30"
+  SidebarText: "#cfd6ff"
   SidebarTextCurrent: "#ffffff"
-  SidebarBackgroundCurrent: "#0b6b68"
+  SidebarBackgroundCurrent: "#2b4df5"

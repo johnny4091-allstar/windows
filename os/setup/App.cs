@@ -8,7 +8,7 @@ using System.Reflection;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-namespace Updraft
+namespace Upario
 {
     static class Program
     {
@@ -22,7 +22,7 @@ namespace Updraft
 
     public sealed class Setup : Form
     {
-        static readonly Color Teal = Color.FromArgb(11, 107, 104), Deep = Color.FromArgb(7, 56, 60), Ink = Color.FromArgb(20, 40, 43), Soft = Color.FromArgb(77, 98, 100), Paper = Color.FromArgb(255, 253, 249), Sunk = Color.FromArgb(238, 243, 239), Line = Color.FromArgb(211, 222, 218);
+        static readonly Color Blue = Color.FromArgb(43, 77, 245), Deep = Color.FromArgb(8, 14, 48), Ink = Color.FromArgb(12, 16, 48), Soft = Color.FromArgb(75, 82, 115), Paper = Color.White, Sunk = Color.FromArgb(240, 242, 250), Line = Color.FromArgb(217, 221, 236);
         readonly Panel side = new Buffered(), page = new Buffered();
         readonly float k; bool working, cancel; Computer computer; Payload payload;
 
@@ -31,7 +31,7 @@ namespace Updraft
         public Setup()
         {
             using (var g = CreateGraphics()) k = Math.Max(1, g.DpiX / 96f);
-            Text = "Updraft Setup"; ClientSize = new Size(P(760), P(500)); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
+            Text = "Upario Setup"; ClientSize = new Size(P(760), P(500)); FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
             BackColor = Paper; ForeColor = Ink; Font = F(10.5f); AutoScaleMode = AutoScaleMode.None;
             try { Icon = Icon.ExtractAssociatedIcon(Assembly.GetExecutingAssembly().Location); } catch { }
             side.SetBounds(0, 0, P(230), P(500)); side.Paint += PaintSide; page.SetBounds(P(230), 0, P(530), P(500)); page.BackColor = Paper; Controls.Add(side); Controls.Add(page);
@@ -46,25 +46,28 @@ namespace Updraft
         void PaintSide(object s, PaintEventArgs e)
         {
             var g = e.Graphics; g.SmoothingMode = SmoothingMode.AntiAlias; float w = side.Width, h = side.Height;
-            using (var b = new LinearGradientBrush(new RectangleF(0, 0, w, h), Color.FromArgb(10, 74, 77), Color.FromArgb(6, 47, 52), 60)) g.FillRectangle(b, 0, 0, w, h);
-            for (int i = 0; i < 5; i++)   // folds of cloth, as on the Updraft desktop
+            using (var b = new LinearGradientBrush(new RectangleF(0, 0, w, h), Color.FromArgb(11, 26, 106), Color.FromArgb(29, 63, 216), 60)) g.FillRectangle(b, 0, 0, w, h);
+            // The sun coming up over the water, as on the Upario desktop.
+            float cx = w * .70f, cy = h * .585f; void Disc(float r, Brush b) => g.FillEllipse(b, cx - r, cy - r, r * 2, r * 2);
+            foreach (var (r, c) in new[] { (.86f, Color.FromArgb(36, 80, 234)), (.70f, Color.FromArgb(49, 103, 244)), (.54f, Color.FromArgb(74, 134, 251)), (.39f, Color.FromArgb(116, 168, 255)) }) using (var b = new SolidBrush(c)) Disc(w * r, b);
+            using (var b = new LinearGradientBrush(new RectangleF(cx - w * .27f, cy - w * .27f, w * .54f, w * .54f), Color.FromArgb(255, 79, 85), Color.FromArgb(255, 176, 87), 315)) Disc(w * .26f, b);
+            void Wave(float y, Color from, Color to)
             {
-                float y = h * (.46f + i * .13f);
                 using (var p = new GraphicsPath())
-                {
-                    p.AddBezier(-10, y + h * .10f, w * .4f, y + h * .12f, w * .7f, y, w + 10, y - h * .20f); p.AddLine(w + 10, h + 10, -10, h + 10); p.CloseFigure();
-                    using (var b = new LinearGradientBrush(new RectangleF(-10, y - h * .25f, w + 20, h), Color.FromArgb(120 - i * 12, 95, 184, 173), Color.FromArgb(90, 7, 56, 60), 75)) g.FillPath(b, p);
-                }
-                using (var pen = new Pen(Color.FromArgb(70, 217, 242, 234), k)) g.DrawBezier(pen, -10, y + h * .10f, w * .4f, y + h * .12f, w * .7f, y, w + 10, y - h * .20f);
+                using (var b = new LinearGradientBrush(new RectangleF(-10, 0, w + 20, h), from, to, 0f))
+                { p.AddBezier(-10, y, w * .30f, y - h * .09f, w * .55f, y + h * .06f, w + 10, y - h * .07f); p.AddLine(w + 10, h + 10, -10, h + 10); p.CloseFigure(); g.FillPath(b, p); }
             }
-            g.TranslateTransform(P(28), P(34)); g.ScaleTransform(k * 1.05f, k * 1.05f);
+            Wave(h * .73f, Color.FromArgb(26, 54, 214), Color.FromArgb(47, 125, 255)); Wave(h * .82f, Color.FromArgb(20, 43, 189), Color.FromArgb(28, 156, 255)); Wave(h * .92f, Color.FromArgb(15, 32, 153), Color.FromArgb(22, 194, 255));
+            // The logo, on its own grid of 100 by 100.
+            g.TranslateTransform(P(26), P(30)); g.ScaleTransform(k * .5f, k * .5f);
             using (var p = new GraphicsPath())
+            using (var b = new LinearGradientBrush(new PointF(8, 94), new PointF(92, 6), Color.FromArgb(77, 107, 255), Color.FromArgb(22, 194, 255)))
             {
-                p.AddLine(7, 13, 17, 13); p.AddLine(17, 13, 17, 26.5f); p.AddArc(17, 19.5f, 14, 14, 180, -180); p.AddLine(31, 26.5f, 31, 14); p.AddLine(31, 14, 41, 4); p.AddLine(41, 4, 41, 26.5f); p.AddArc(7, 9.5f, 34, 34, 0, 180); p.CloseFigure();
-                g.FillPath(Brushes.White, p);
+                p.AddArc(37.18f, -.82f, 63.64f, 63.64f, 225, -180); p.AddArc(8, 8, 84, 84, 4.8f, 85.2f); p.AddLine(50, 92, 24, 92); p.AddArc(8, 60, 32, 32, 90, 90); p.AddLine(8, 76, 8, 50); p.AddArc(8, 8, 84, 84, 180, 85.2f); p.CloseFigure(); g.FillPath(b, p);
             }
+            using (var b = new LinearGradientBrush(new RectangleF(52, 8, 40, 40), Color.FromArgb(255, 74, 74), Color.FromArgb(255, 154, 74), 315)) g.FillEllipse(b, 53, 9, 38, 38);
             g.ResetTransform(); g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-            using (var f = F(21, true)) g.DrawString("Updraft", f, Brushes.White, P(27), P(88));
+            using (var f = F(22, true)) g.DrawString("upario", f, Brushes.White, P(21), P(84));
         }
 
         /* ---- building blocks ---- */
@@ -74,12 +77,12 @@ namespace Updraft
         { var l = new Label { Text = text, Font = F(size, bold), ForeColor = colour ?? Ink, UseMnemonic = false }; l.SetBounds(P(34), P(y), P(462), P(height)); page.Controls.Add(l); return l; }
         Button Push(string text, int x, int y, int w, bool main, Action run)
         {
-            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = main ? Teal : Sunk, ForeColor = main ? Color.White : Ink, Font = F(10.5f, true), Cursor = Cursors.Hand, UseMnemonic = false };
-            b.FlatAppearance.BorderSize = 0; b.SetBounds(P(x), P(y), P(w), P(42)); b.Click += (s, e) => run(); b.EnabledChanged += (s, e) => { if (main) b.BackColor = b.Enabled ? Teal : Color.FromArgb(185, 207, 203); }; page.Controls.Add(b); return b;
+            var b = new Button { Text = text, FlatStyle = FlatStyle.Flat, BackColor = main ? Blue : Sunk, ForeColor = main ? Color.White : Ink, Font = F(10.5f, true), Cursor = Cursors.Hand, UseMnemonic = false };
+            b.FlatAppearance.BorderSize = 0; b.SetBounds(P(x), P(y), P(w), P(42)); b.Click += (s, e) => run(); b.EnabledChanged += (s, e) => { if (main) b.BackColor = b.Enabled ? Blue : Color.FromArgb(185, 196, 247); }; page.Controls.Add(b); return b;
         }
         Button Card(string title, string text, int y, Action run)
         {
-            var b = new Button { FlatStyle = FlatStyle.Flat, BackColor = Sunk, Cursor = Cursors.Hand, AccessibleName = title, AccessibleDescription = text, Tag = text }; b.FlatAppearance.BorderColor = Line; b.FlatAppearance.MouseOverBackColor = Color.FromArgb(224, 234, 229);
+            var b = new Button { FlatStyle = FlatStyle.Flat, BackColor = Sunk, Cursor = Cursors.Hand, AccessibleName = title, AccessibleDescription = text, Tag = text }; b.FlatAppearance.BorderColor = Line; b.FlatAppearance.MouseOverBackColor = Color.FromArgb(226, 230, 245);
             b.SetBounds(P(34), P(y), P(462), P(112)); b.Click += (s, e) => run();
             b.Paint += (s, e) =>
             {
@@ -92,25 +95,25 @@ namespace Updraft
         /* ---- pages ---- */
         async void Choose()
         {
-            Clear(); Say("Put Updraft on a computer", 30, 40, 18, true);
+            Clear(); Say("Put Upario on a computer", 30, 40, 18, true);
             var here = Card("Install on this computer", "Checking this computer…", 92, Here); here.Enabled = false;
             Card("Make a USB stick", "For another computer, or a new one with nothing on it yet. You need a stick of 2 GB or more. Everything on the stick is erased.", 218, Usb);
             Say("Nothing changes until you press a button on the next page.", 346, 24, 9.5f, false, Soft);
             if (Win.Prepared) Push("Remove the installer from this computer", 34, 430, 330, false, async () => { await Work("Removing the installer", (say, stop) => { Win.Undo(); }, () => Done("Removed", "The space is back with Windows, and this computer starts as before.", null)); });
             if (computer == null) computer = await Task.Run(() => Win.Check());
             if (here.IsDisposed) return;
-            here.Tag = computer.Ready ? "No USB stick needed. This computer restarts into the Updraft installer, which asks before it erases anything." : computer.Why; here.Enabled = computer.Ready; here.Invalidate();
+            here.Tag = computer.Ready ? "No USB stick needed. This computer restarts into the Upario installer, which asks before it erases anything." : computer.Why; here.Enabled = computer.Ready; here.Invalidate();
         }
 
         void Here()
         {
             Clear(); Say("Install on this computer", 30, 40, 18, true);
-            Say("1.  Updraft Setup copies the installer to free space on this disk. Windows and your files stay as they are.", 84, 46);
-            Say("2.  The computer restarts into the Updraft installer.", 134, 28);
-            Say("3.  There you choose: replace Windows, or keep it and put Updraft beside it. Replacing Windows deletes everything on this disk, for good.", 166, 66);
+            Say("1.  Upario Setup copies the installer to free space on this disk. Windows and your files stay as they are.", 84, 46);
+            Say("2.  The computer restarts into the Upario installer.", 134, 28);
+            Say("3.  There you choose: replace Windows, or keep it and put Upario beside it. Replacing Windows deletes everything on this disk, for good.", 166, 66);
             string note = (computer.Encrypted ? "This disk is encrypted with BitLocker. Have your recovery key at hand before you go on. " : "") + (computer.OnBattery ? "Plug in the charger first." : ""); Say(note, 236, 46, 10, true, Color.FromArgb(150, 61, 32));
             var ok = new CheckBox { Text = "I have copied everything I want to keep to another drive or online", Font = F(10.5f), Cursor = Cursors.Hand }; ok.SetBounds(P(36), P(290), P(462), P(30)); page.Controls.Add(ok);
-            var go = Push("Install Updraft", 34, 340, 200, true, InstallHere); go.Enabled = false; ok.CheckedChanged += (s, e) => go.Enabled = ok.Checked;
+            var go = Push("Install Upario", 34, 340, 200, true, InstallHere); go.Enabled = false; ok.CheckedChanged += (s, e) => go.Enabled = ok.Checked;
             Push("Back", 246, 340, 100, false, Choose);
         }
 
@@ -118,9 +121,9 @@ namespace Updraft
         {
             say("Checking the download", 0); payload = payload ?? Payload.Open(Application.ExecutablePath); payload.Check(at => say(null, at * 25.0 / payload.Length), stop);
             say("Making room", 26); string root = Win.MakeRoom();
-            try { say("Copying Updraft", 30); payload.CopyTo(root, (d, t) => say(null, 30 + d * 66.0 / t), stop); say("Finishing", 97); Win.StartOnce(root); }
+            try { say("Copying Upario", 30); payload.CopyTo(root, (d, t) => say(null, 30 + d * 66.0 / t), stop); say("Finishing", 97); Win.StartOnce(root); }
             catch { say("Putting things back", 98); try { Win.Undo(); } catch (Exception e) { Win.Log(e.ToString()); } throw; }
-        }, () => Done("Ready to install", "Save and close anything you have open. When the computer restarts, the Updraft installer opens by itself.\n\nIf Windows opens again instead, start Updraft Setup and make a USB stick.", () => { try { Win.Restart(); } catch (Exception e) { MessageBox.Show(this, e.Message, Text); } }));
+        }, () => Done("Ready to install", "Save and close anything you have open. When the computer restarts, the Upario installer opens by itself.\n\nIf Windows opens again instead, start Upario Setup and make a USB stick.", () => { try { Win.Restart(); } catch (Exception e) { MessageBox.Show(this, e.Message, Text); } }));
 
         async void Usb()
         {
@@ -145,7 +148,7 @@ namespace Updraft
             say("Checking the download", 0); payload = payload ?? Payload.Open(Application.ExecutablePath); payload.Check(at => say(null, at * 10.0 / payload.Length), stop);
             say("Copying to the stick, then checking it", 11); using (var d = Win.OpenStick(s)) payload.WriteTo(d, (a, t) => say(null, 11 + a * 88.0 / t), stop);
             Win.DoneWith(s);
-        }, () => Done("The stick is ready", "If Windows offers to format it, choose Cancel.\n\n1.  Plug it into the computer that should get Updraft.\n2.  Switch that computer on and keep tapping F12. On some computers it is F9, F10, F11 or Esc.\n3.  Choose the USB stick. The installer opens by itself.", null));
+        }, () => Done("The stick is ready", "If Windows offers to format it, choose Cancel.\n\n1.  Plug it into the computer that should get Upario.\n2.  Switch that computer on and keep tapping F12. On some computers it is F9, F10, F11 or Esc.\n3.  Choose the USB stick. The installer opens by itself.", null));
 
         async Task Work(string title, Action<Action<string, double>, Func<bool>> job, Action after)
         {

@@ -12,7 +12,7 @@
     <property name="RGBA" type="string" value="rgb"/>
   </property>
   <property name="Gtk" type="empty">
-    <property name="FontName" type="string" value="Hanken Grotesk 10.5"/>
+    <property name="FontName" type="string" value="Outfit 10.5"/>
     <property name="MonospaceFontName" type="string" value="DejaVu Sans Mono 10"/>
     <property name="CursorThemeName" type="string" value="Adwaita"/>
     <property name="DialogsUseHeader" type="bool" value="false"/>

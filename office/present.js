@@ -1,15 +1,15 @@
 /* Present: slides. A slide is 1280 by 720 units, and text sizes are in points as in other slide programs. */
 const THEMES={
- current:{name:'Current',bg:'#fffdf9',ink:'#14282b',soft:'#4d6264',accent:'#0b6b68',a2:'#d9703f',panel:'#e9f1ee',h:'Hanken Grotesk',b:'Hanken Grotesk',cover:{g1:'#0a4a4d',g2:'#062f34',l1:'#f0a27c',l2:'#5fb8ad',m1:'#12716f',k1:'#07383c',hi:'#d9f2ea'}},
+ current:{name:'Sunrise',bg:'#ffffff',ink:'#0c1030',soft:'#4b5273',accent:'#2b4df5',a2:'#f0573f',panel:'#eef1fd',h:'Outfit',b:'Outfit',cover:{dawn:'day',g1:'#0b1a6a',l1:'#ffb057',l2:'#ff7a55',m1:'#2f7dff',hi:'#dfe4ff'}},
  ember:{name:'Ember',bg:'#fffaf5',ink:'#33131d',soft:'#7a5560',accent:'#a5323a',a2:'#d98a2b',panel:'#f8e9e2',h:'Source Serif 4',b:'Hanken Grotesk',cover:{g1:'#7a2436',g2:'#30101f',l1:'#ffc48a',l2:'#e2674a',m1:'#a5323a',k1:'#3b1224',hi:'#ffe2c4'}},
- midnight:{name:'Midnight',bg:'#0f1f25',ink:'#eaf4f2',soft:'#a3bcbc',accent:'#5fc4b6',a2:'#f0a27c',panel:'#1a3038',h:'Hanken Grotesk',b:'Hanken Grotesk',dark:1,cover:{g1:'#0b1a20',g2:'#050d11',l1:'#3f8583',l2:'#27525a',m1:'#12303a',k1:'#070f14',hi:'#9fd3cc'}},
+ midnight:{name:'Midnight',bg:'#0a0f2c',ink:'#eceffd',soft:'#aab2d4',accent:'#7f9bff',a2:'#ff9a5c',panel:'#171f4a',h:'Outfit',b:'Outfit',dark:1,cover:{dawn:'night',g1:'#040820',l1:'#ffb27a',l2:'#e06450',m1:'#1a3a9c',hi:'#c9d2ff'}},
  indigo:{name:'Indigo',bg:'#ffffff',ink:'#1b2147',soft:'#5a6187',accent:'#4351b5',a2:'#c9478f',panel:'#eceefa',h:'Hanken Grotesk',b:'Hanken Grotesk',cover:{g1:'#2b3585',g2:'#151a4a',l1:'#e58fc0',l2:'#8f9df0',m1:'#3e4cb0',k1:'#1a2058',hi:'#e3e6ff'}},
  paper:{name:'Plain',bg:'#ffffff',ink:'#1d1d1d',soft:'#5e5e5e',accent:'#1d1d1d',a2:'#c2553a',panel:'#f1f1f1',h:'Source Serif 4',b:'Source Serif 4',cover:null}};
 const theme=d=>THEMES[d.theme]||THEMES.current, onCover=s=>s.layout==='title'||s.layout==='section';
-const paletteOf=t=>t.dark?['#5fc4b6','#f0a27c','#97a5f5','#d9b04c','#e58fc0','#8cc56a']:SERIES;
+const paletteOf=t=>t.dark?['#7f9bff','#ff9a5c','#5fc4b6','#d9b04c','#e58fc0','#8cc56a']:SERIES;
 /* Colours are names from the theme, so changing the theme changes the slide. */
 const hue=(t,s,c)=>{const cover=onCover(s)&&t.cover&&!s.bg;if(!c||c==='ink')return cover?'#ffffff':t.ink;if(c==='soft')return cover?t.cover.hi:t.soft;if(c==='accent')return cover?t.cover.l1:t.accent;return t[c]||c};
-const coverSvg=t=>scene().replace(/var\(--(\w+)\)/g,(m,k)=>t.cover[k]||'#888');
+const coverSvg=t=>t.cover.dawn?dawn(t.cover.dawn):scene().replace(/var\(--(\w+)\)/g,(m,k)=>t.cover[k]||'#888');
 const T=(x,y,w,h,html,size,o={})=>({id:uid(),k:'text',x,y,w,h,html,size,...o});
 const LAYOUTS={title:['Title',()=>[T(90,250,900,190,'<p>Title</p>',50,{role:'title',f:'h',b:1,va:'end'}),T(92,456,820,90,'<p>One line that says what this is about</p>',22,{role:'sub',c:'soft'})]],
  section:['Section',()=>[T(90,270,980,180,'<p>Section title</p>',44,{role:'title',f:'h',b:1,va:'center'})]],
@@ -26,8 +26,8 @@ function itemHtml(d,s,i,extra=''){const t=theme(d),pos=`left:${u(i.x)};top:${u(i
   if(i.k==='text')inner=text();
   if(i.k==='shape'){const f=i.fill==='none'?'none':hue(t,s,i.fill||'accent'),st=i.line?`stroke="${hue(t,s,i.line)}" stroke-width="2" vector-effect="non-scaling-stroke"`:'',p=SHAPES[i.shape]?.[1];inner=i.shape==='line'?`<svg viewBox="0 0 100 10" preserveAspectRatio="none"><path d="M0 5H100" stroke="${f}" stroke-width="4" vector-effect="non-scaling-stroke"/></svg>`:p?`<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path d="${p}" fill="${f}" ${st}/></svg>`:`<div class="bx" style="background:${f==='none'?'transparent':f};border-radius:${i.shape==='oval'?'50%':i.shape==='round'?u(22):0};${i.line?`border:${u(3)} solid ${hue(t,s,i.line)}`:''}"></div>`;if(i.shape!=='line')inner+=text()}
   if(i.k==='image')inner=/^data:image\//.test(i.src||'')?`<img src="${esc(i.src)}" alt="${esc(i.alt||'')}" style="object-fit:${i.fit||'cover'};border-radius:${u(i.round||0)}" draggable="false">`:'';
-  if(i.k==='chart')inner=chartSvg(i.ch,{w:i.w,h:i.h,ink:t.ink,soft:t.soft,line:t.dark?'#2f4a52':'#d9e2df',bg:t.bg,colors:paletteOf(t),big:1.5,fmt:i.ch.fmt?v=>v==null?'':Calc.format(v,i.ch.fmt).t:undefined});
-  if(i.k==='table')inner=`<table style="font-size:${u((i.size||16)*4/3)};color:${t.ink};--tl:${t.dark?'#2f4a52':'#cfdad6'};--th:${t.panel}">${i.rows.map((r,y)=>`<tr>${r.map(c=>y?`<td>${esc(c)}</td>`:`<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>`;
+  if(i.k==='chart')inner=chartSvg(i.ch,{w:i.w,h:i.h,ink:t.ink,soft:t.soft,line:t.dark?'#2a3158':'#d9ddec',bg:t.bg,colors:paletteOf(t),big:1.5,fmt:i.ch.fmt?v=>v==null?'':Calc.format(v,i.ch.fmt).t:undefined});
+  if(i.k==='table')inner=`<table style="font-size:${u((i.size||16)*4/3)};color:${t.ink};--tl:${t.dark?'#2a3158':'#cfd5e8'};--th:${t.panel}">${i.rows.map((r,y)=>`<tr>${r.map(c=>y?`<td>${esc(c)}</td>`:`<th>${esc(c)}</th>`).join('')}</tr>`).join('')}</table>`;
   return `<div class="it k-${i.k}" data-id="${i.id}" style="${pos}" ${extra}>${inner}</div>`}
 function slideBack(d,s){const t=theme(d);if(s.pic)return `<img class="cv" src="${esc(s.pic)}" alt="">`;if(onCover(s)&&t.cover&&!s.bg)return `<div class="cv">${coverSvg(t)}</div>`;return''}
 const slideSvg=(d,s)=>`<div class="slide" style="background:${s.bg||theme(d).bg}"><div class="sin">${slideBack(d,s)}${s.items.map(i=>itemHtml(d,s,i)).join('')}</div></div>`;

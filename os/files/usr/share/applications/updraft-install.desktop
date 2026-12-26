@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=Install Updraft
-Comment=Put Updraft on this computer
+Name=Install Upario
+Comment=Put Upario on this computer
 Exec=updraft-install
 Icon=updraft
 Terminal=false

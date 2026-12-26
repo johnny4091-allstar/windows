@@ -17,6 +17,6 @@ VERSION=$version NEWS=$news node -e '
   fs.writeFileSync("releases.json",JSON.stringify(keep,null,1)+"\n");
   for(const f of fs.readdirSync("."))if(/\.deb$/.test(f)&&!keep.some(r=>f===`updraft-desktop_${r.version}_all.deb`))fs.unlinkSync(f)'
 git add -A
-git -c user.name="Updraft release" -c user.email=noreply@github.com commit -q -m "Updraft $version"
+git -c user.name="Upario release" -c user.email=noreply@github.com commit -q -m "Upario $version"
 for try in 1 2 3; do git push -q origin updates && break; [ $try -lt 3 ] || exit 1; git pull -q --rebase origin updates; done
-echo "Uploaded Updraft $version"
+echo "Uploaded Upario $version"

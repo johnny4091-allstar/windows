@@ -1,17 +1,17 @@
-/* The installer in Updraft's colours. */
-* { font-family: "Hanken Grotesk"; font-size: 11pt; }
-QWidget#mainApp { background-color: #fffefa; color: #0b2529; }
-QScrollArea, QScrollArea > QWidget > QWidget { background: #fffefa; border: none; }
-QLineEdit, QListView, QTreeView, QTableView { background: #ffffff; border: 1px solid #cfdad6; border-radius: 8px; padding: 5px; selection-background-color: #0b6b68; selection-color: #ffffff; }
-#sidebarApp { background-color: #07383c; }
-#sidebarApp QListView, #sidebarMenuApp { background: #07383c; border: none; border-radius: 0; padding: 0; }
-#sidebarApp QPushButton, #aboutButton, #debugButton { background: transparent; border: none; color: #cfe3e0; padding: 8px; }
+/* The installer in Upario's colours. */
+* { font-family: "Upario Installer"; font-size: 11pt; }
+QWidget#mainApp { background-color: #ffffff; color: #0c1030; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: #ffffff; border: none; }
+QLineEdit, QListView, QTreeView, QTableView { background: #ffffff; border: 1px solid #cfd5e8; border-radius: 8px; padding: 5px; selection-background-color: #2b4df5; selection-color: #ffffff; }
+#sidebarApp { background-color: #080e30; }
+#sidebarApp QListView, #sidebarMenuApp { background: #080e30; border: none; border-radius: 0; padding: 0; }
+#sidebarApp QPushButton, #aboutButton, #debugButton { background: transparent; border: none; color: #cfd6ff; padding: 8px; }
 #sidebarApp QPushButton:hover { color: #ffffff; }
-QPushButton { background: #edf2ef; border: 1px solid #cfdad6; border-radius: 8px; padding: 7px 18px; color: #0b2529; }
-QPushButton:hover { background: #e0e9e5; }
-QPushButton:focus { border: 2px solid #0b6b68; }
-QPushButton:disabled { color: #8fa09c; }
-QPushButton#view-button-next { background: #0b6b68; border-color: #0b6b68; color: #ffffff; }
-QPushButton#view-button-next:disabled { background: #b9cfcb; border-color: #b9cfcb; }
-QProgressBar { border: none; border-radius: 6px; background: #dfe8e4; text-align: center; min-height: 18px; }
-QProgressBar::chunk { background: #0b6b68; border-radius: 6px; }
+QPushButton { background: #f0f2fa; border: 1px solid #cfd5e8; border-radius: 8px; padding: 7px 18px; color: #0c1030; }
+QPushButton:hover { background: #e2e6f5; }
+QPushButton:focus { border: 2px solid #2b4df5; }
+QPushButton:disabled { color: #8b92ae; }
+QPushButton#view-button-next { background: #2b4df5; border-color: #2b4df5; color: #ffffff; }
+QPushButton#view-button-next:disabled { background: #b9c4f7; border-color: #b9c4f7; }
+QProgressBar { border: none; border-radius: 6px; background: #e2e6f5; text-align: center; min-height: 18px; }
+QProgressBar::chunk { background: #2b4df5; border-radius: 6px; }

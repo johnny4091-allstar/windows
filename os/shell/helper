@@ -194,7 +194,7 @@ def main():
             apt("install", "--no-remove", *p["packages"], start=15, text="Installing")
         else:
             if "updraft-desktop" in removal(p["packages"]):
-                stop("Updraft itself needs that program, so it stays.")
+                stop("Upario itself needs that program, so it stays.")
             apt("remove", *p["packages"], end=80, text="Removing")
             if "updraft-desktop" not in removal(["--auto-remove"]):
                 apt("autoremove", start=80, text="Removing")

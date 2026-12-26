@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.Win32.SafeHandles;
 
-namespace Updraft
+namespace Upario
 {
     public sealed class Problem : Exception { public Problem(string text) : base(text) { } }
 
@@ -44,7 +44,7 @@ namespace Updraft
 
         static Dictionary<string, string> Pairs(string text) => text.Split('\n').Select(l => l.TrimEnd('\r').Split(new[] { '\t' }, 2)).Where(a => a.Length == 2).GroupBy(a => a[0]).ToDictionary(g => g.Key, g => g.Last()[1]);
         static string Quote(string s) => "'" + (s ?? "").Replace("'", "''") + "'";
-        public static void Log(string s) { try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "Updraft Setup.log"), $"{DateTime.Now:HH:mm:ss} {s.TrimEnd()}\n"); } catch { } }
+        public static void Log(string s) { try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "Upario Setup.log"), $"{DateTime.Now:HH:mm:ss} {s.TrimEnd()}\n"); } catch { } }
 
         /* ---- this computer ---- */
         public const string CheckScript = @"
@@ -57,7 +57,7 @@ $e=0; try{ if((Get-BitLockerVolume -MountPoint $env:SystemDrive).ProtectionStatu
             var c = new Computer();
             try
             {
-                if (!Environment.Is64BitOperatingSystem || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") != "AMD64") { c.Why = "Updraft needs a 64-bit Intel or AMD computer."; return c; }
+                if (!Environment.Is64BitOperatingSystem || Environment.GetEnvironmentVariable("PROCESSOR_ARCHITECTURE") != "AMD64") { c.Why = "Upario needs a 64-bit Intel or AMD computer."; return c; }
                 if (Environment.OSVersion.Version.Major < 10) { c.Why = "This needs Windows 10 or 11. Make a USB stick instead."; return c; }
                 var m = new MemoryStatus { Length = 64 }; GlobalMemoryStatusEx(ref m);
                 if (m.TotalPhys < 3500L << 20) { c.Why = "This way needs 4 GB of memory. Make a USB stick instead."; return c; }
@@ -66,7 +66,7 @@ $e=0; try{ if((Get-BitLockerVolume -MountPoint $env:SystemDrive).ProtectionStatu
                 c.Encrypted = r["encrypted"] == "1";
                 c.OnBattery = System.Windows.Forms.SystemInformation.PowerStatus.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Offline;
                 if (r["style"] != "GPT") c.Why = "This computer's disk is set up the older way. Make a USB stick instead.";
-                else if (long.Parse(r["size"]) < 16e9) c.Why = "This computer's disk is too small. Updraft needs 16 GB.";
+                else if (long.Parse(r["size"]) < 16e9) c.Why = "This computer's disk is too small. Upario needs 16 GB.";
                 else if (long.Parse(r["room"]) < Need + (500L << 20)) c.Why = "Windows needs about 3 GB of free space on this disk first. Empty the Recycle Bin or delete large files, or make a USB stick instead.";
                 else c.Ready = true;
             }
@@ -82,7 +82,7 @@ if($old-$need -lt $s.SizeMin){throw 'NOROOM'}
 $c|Resize-Partition -Size ($old-$need); $p=$null
 try{
  $p=New-Partition -DiskNumber $c.DiskNumber -Size ($need-4MB) -GptType '{ebd0a0a2-b9e5-4433-87c0-68b6b72699c7}'
- $null=Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel UPDRAFT -Confirm:$false
+ $null=Format-Volume -Partition $p -FileSystem FAT32 -NewFileSystemLabel UPARIO -Confirm:$false
  $p|Add-PartitionAccessPath -AssignDriveLetter
  $q=Get-Partition -DiskNumber $p.DiskNumber -PartitionNumber $p.PartitionNumber
  if(""$($q.DriveLetter)"" -notmatch '^[A-Z]$'){throw 'No drive letter was free.'}
@@ -105,7 +105,7 @@ try{
         // Starts the installer the next time this computer starts, once only. After that it starts as before.
         public static void StartOnce(string root)
         {
-            string made = Run("bcdedit.exe", "/copy {bootmgr} /d \"Updraft Setup\"");
+            string made = Run("bcdedit.exe", "/copy {bootmgr} /d \"Upario Setup\"");
             var id = Regex.Match(made, @"\{[0-9a-fA-F-]{36}\}"); if (!id.Success) throw new Problem("Windows could not add the start-up entry.");
             File.AppendAllText(StateFile, $"entry\t{id.Value}\n");
             Run("bcdedit.exe", $"/set {id.Value} device partition={root.Substring(0, 2)}");

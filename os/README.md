@@ -1,13 +1,13 @@
-# The Updraft system
+# The Upario system
 
-A Debian 13 system with the Updraft desktop, built into one ISO, and a Windows program that installs it.
+A Debian 13 system with the Upario desktop, built into one ISO, and a Windows program that installs it.
 
-## Install Updraft
+## Install Upario
 
-1. Download `Updraft-Setup.exe` on a Windows 10 or 11 PC and open it.
+1. Download `Upario-Setup.exe` on a Windows 10 or 11 PC and open it.
 2. Choose **Install on this computer** or **Make a USB stick**.
 
-**Install on this computer** needs no stick. The computer restarts into the Updraft installer, which asks whether to replace Windows or keep it beside Updraft.
+**Install on this computer** needs no stick. The computer restarts into the Upario installer, which asks whether to replace Windows or keep it beside Upario.
 
 **Make a USB stick** is for another computer, or a new one with nothing on it. Plug the stick in, switch the computer on while tapping F12 (on some F9, F10, F11 or Esc), and choose the stick. The installer opens by itself.
 
@@ -31,7 +31,7 @@ On Debian 13 or Ubuntu 24.04, as root, with about 15 GB free:
     mkdir -p ~/.fonts && cp os/fonts/*.ttf ~/.fonts/ && fc-cache
     os/build.sh
 
-`os/build.sh setup` then puts that ISO inside `Updraft-Setup.exe`. It also needs the .NET SDK, version 8 or newer.
+`os/build.sh setup` then puts that ISO inside `Upario-Setup.exe`. It also needs the .NET SDK, version 8 or newer.
 
 Both are written to `/var/tmp/updraft-build`. After a change to the desktop only, `os/build.sh deb system iso` skips the download.
 
@@ -39,10 +39,10 @@ Ubuntu 24.04 ships old Debian keys, so the download is refused. Install the curr
 
 ## The release button
 
-GitHub can build `Updraft-Setup.exe` and the ISO and put them on the Releases page, with nothing to install:
+GitHub can build `Upario-Setup.exe` and the ISO and put them on the Releases page, with nothing to install:
 
 1. For a new version, first put a higher number in `os/VERSION` on `main`.
-2. On GitHub, open Actions, choose "Release Updraft", press "Run workflow" and confirm.
+2. On GitHub, open Actions, choose "Release Upario", press "Run workflow" and confirm.
 3. When it finishes, both are on the Releases page under that number.
 
 It stops without changing anything if that version is already out. It only runs when someone presses it. While the repository is private, only people with access to it can download from the Releases page, and each run uses some of the account's GitHub Actions minutes.
@@ -53,13 +53,13 @@ After that it uploads the new version to the update site and waits until compute
 
 The update site is a free static site on Render, called `updraft-updates-anrc`. Its address is https://updraft-updates-anrc.onrender.com
 
-The release button puts the new version on the branch `updates`. Render sees that, signs it and offers it. Updraft computers look there shortly after signing in, every 6 hours, and when someone presses "Check for updates" in Settings.
+The release button puts the new version on the branch `updates`. Render sees that, signs it and offers it. Upario computers look there shortly after signing in, every 6 hours, and when someone presses "Check for updates" in Settings.
 
 - `updates/send.sh` uploads a version. `updates/site.mjs` runs on Render and builds the site. `updates/check.mjs` looks at the site the way a computer does.
 - `files/etc/updraft/channel.json` holds the address and the public key. A computer accepts only what is signed with the matching secret.
 - That secret is `SIGNING_SECRET`, which Render made up itself. **Do not delete the site or that value on Render.** Without it, existing computers can no longer be updated. Keep a copy of it in a safe place.
 - A computer with a version older than 0.3.3 does not know the address. The page of the update site shows one line to paste into its Terminal, once.
-- Only the small desktop package goes through Render, about 2 MB for each computer. `Updraft-Setup.exe` and the ISO stay on the Releases page.
+- Only the small desktop package goes through Render, about 2 MB for each computer. `Upario-Setup.exe` and the ISO stay on the Releases page.
 
 ## License keys
 
@@ -71,7 +71,7 @@ The second button: open Actions, choose "License keys", press "Run workflow" and
 
 A buyer opens Settings, then Licence, and types the key in. It works about a minute after the run has finished.
 
-What a key controls: new versions of Updraft, once the trial is over. The computer, the files on it and security fixes keep working without one. One key works on any number of computers. If a key gets around, turn it off and give the buyer a new one.
+What a key controls: new versions of Upario, once the trial is over. The computer, the files on it and security fixes keep working without one. One key works on any number of computers. If a key gets around, turn it off and give the buyer a new one.
 
 The trial length, the price and the link to your shop are in `shop.json` on the branch `updates`. The names you write are in `keys.json` there, so do not make this repository public without removing them first, history included.
 
@@ -88,7 +88,7 @@ Keep `channel/private` safe and private. It holds your signing key and the keys 
 
 Until step 1 is done, the system works without a key and says so in Settings.
 
-What a key controls: new versions of Updraft. After the trial, the computer, the files on it and security fixes keep working. The programs inside, such as Linux and Firefox, are open source and stay free to use. Someone determined can get around the key check.
+What a key controls: new versions of Upario. After the trial, the computer, the files on it and security fixes keep working. The programs inside, such as Linux and Firefox, are open source and stay free to use. Someone determined can get around the key check.
 
 ## Choose what App Depot offers
 
@@ -98,15 +98,15 @@ What a key controls: new versions of Updraft. After the trial, the computer, the
 
 It checks that every program still exists at Debian or Flathub, collects the logos and writes `preview/programs.js` and `preview/programs.webp`. The installer accepts only what is on that list.
 
-The logos and names belong to the makers of those programs. Some makers have rules for showing them, so read those before you sell Updraft.
+The logos and names belong to the makers of those programs. Some makers have rules for showing them, so read those before you sell Upario.
 
 Programs from Debian get security fixes by themselves. Programs from Flathub update once a day. The first one from Flathub also downloads shared parts of 1 GB or more.
 
 ## Faster uploads
 
-Updraft sends data with BBR, which is part of Linux, instead of the usual method. Measured between simulated machines on a 20 Mbit/s upload line with 40 ms delay:
+Upario sends data with BBR, which is part of Linux, instead of the usual method. Measured between simulated machines on a 20 Mbit/s upload line with 40 ms delay:
 
-| Line | Usual method | Updraft |
+| Line | Usual method | Upario |
 | --- | --- | --- |
 | Weak, 1% of data lost | 4 Mbit/s | 17.5 Mbit/s |
 | Clean | 19 Mbit/s, 115 ms wait for other traffic | 18 Mbit/s, 56 ms wait |
@@ -127,7 +127,11 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `files/` | Settings copied into the system: sign-in screen, shortcuts, installer |
 | `assets.mjs` | Draws icons, wallpapers, window frames and the start-up screen |
 | `packages.list` | Everything installed from Debian |
-| `setup/` | Updraft Setup, the Windows program customers download |
+| `setup/` | Upario Setup, the Windows program customers download |
 | `stages/` | The build steps |
 
-"Updraft" is a working name. Check that it is free to use as a trademark before selling.
+## The old name
+
+Until version 0.4.0 the system was called Updraft. Customers no longer see that name, but it stays inside: the package `updraft-desktop`, the folders `/usr/share/updraft` and `/etc/updraft`, the address of the update site and `ID=updraft` in `/etc/os-release`. **Do not rename those.** Computers with an older version look for them, and could not update otherwise.
+
+Before you sell it, have someone check that Upario is free to use as a trademark. A search of the web found no other product with that name, which is not the same thing.

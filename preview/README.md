@@ -1,4 +1,4 @@
-# Updraft desktop preview
+# Upario desktop preview
 
 A clickable version of the desktop that runs in a browser. The real desktop uses the same files.
 

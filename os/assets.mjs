@@ -2,7 +2,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { execFileSync } from 'node:child_process';
 const here = path.dirname(new URL(import.meta.url).pathname), out = path.resolve(process.argv[2]);
 const read = f => fs.readFileSync(path.join(here, f), 'utf8');
-const ctx = vm.createContext({ console, S: { name: 'Updraft', mark: 'rise' }, esc: String, picOf: () => '', wallOf: () => null });
+const ctx = vm.createContext({ console, S: { name: 'Upario', mark: 'rise' }, esc: String, picOf: () => '', wallOf: () => null });
 const native = read('shell/native.js'), extra = native.slice(native.indexOf('const SVG='), native.indexOf('Object.assign(APPS'));
 // Apps that can be added later bring their own icon along, so run just enough of those files to collect them.
 const more = "const APPS={},MORE=[],setInterval=()=>0,extraApp=(k,a)=>{ART[k]=a};" + read('../preview/extras.js') + '\n' + read('../preview/arcade.js');
@@ -14,9 +14,9 @@ const X = 'xmlns="http://www.w3.org/2000/svg"', inner = s => s.replace(/^<svg[^>
 
 /* ---------- icons ---------- */
 const tile = ([a, b, x]) => `<svg ${X} viewBox="0 0 48 48"><defs><linearGradient id="t" x1="0" y1="0" x2="0" y2="1"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="48" height="48" rx="11.500" fill="url(#t)"/><rect x=".5" y=".5" width="47" height="47" rx="11" fill="none" stroke="#fff" stroke-opacity=".14"/>${x}</svg>`;
-const logo = (c = '#fff', k = '#0c1a1c') => MARKS.rise[1](c, k);
-const file = k => `<svg ${X} viewBox="0 0 48 48">${inner(KIND[k]).replace(/class="pg"/g, 'fill="#fbfdfc" stroke="#b4c3c3" stroke-width="1.200"').replace(/class="pf"/g, 'fill="#d3dedd"').replace(/class="f1"/g, 'fill="#5b8cb4"').replace(/class="f2"/g, 'fill="#365f83"')}</svg>`;
-const brand = tile(['#17938b', '#075b58', `<g transform="translate(9 9) scale(.625)">${logo()}</g>`]);
+const logo = () => MARKS.rise[1]();
+const file = k => `<svg ${X} viewBox="0 0 48 48">${inner(KIND[k]).replace(/class="pg"/g, 'fill="#fbfcff" stroke="#b4bbd3" stroke-width="1.200"').replace(/class="pf"/g, 'fill="#d3d8ea"').replace(/class="f1"/g, 'fill="#5b8cb4"').replace(/class="f2"/g, 'fill="#365f83"')}</svg>`;
+const brand = tile(['#1d2c86', '#0a1138', `<g transform="translate(7.500 7.500) scale(.6875)">${logo()}</g>`]);
 const T = 'usr/share/icons/Updraft', app = (n, k) => save(`${T}/scalable/apps/${n}.svg`, k === 'brand' ? brand : tile(ART[k]));
 for (const k of Object.keys(ART)) app('updraft-' + k, k);
 for (const [k, names] of Object.entries({ files: ['org.xfce.thunar', 'Thunar', 'system-file-manager', 'org.xfce.filemanager'], text: ['org.xfce.mousepad', 'accessories-text-editor'], view: ['org.xfce.ristretto', 'ristretto'], video: ['io.github.celluloid_player.Celluloid'], pdf: ['atril'], term: ['org.xfce.terminal', 'org.xfce.terminalemulator', 'utilities-terminal'], shot: ['org.xfce.screenshooter', 'applets-screenshooter'], settings: ['preferences-system', 'org.xfce.settings.manager'], sound: ['multimedia-volume-control'], brand: ['updraft', 'updraft-logo', 'calamares', 'distributor-logo'], store: ['system-software-install'] }))
@@ -27,28 +27,31 @@ const sym = { dl: '<path d="M24 23v9M20 28.500l4 4 4-4"/>', doc: '<path d="M18.5
 for (const [n, k] of Object.entries(overlay)) place('places/' + n, file('folder').replace('</svg>', k ? `<g fill="none" stroke="#fff" stroke-opacity=".85" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round">${sym[k]}</g></svg>` : '</svg>'));
 place('places/user-trash', tile(ART.bin)); place('places/user-trash-full', tile(ART.bin));
 for (const [k, names] of Object.entries({ doc: ['text-x-generic', 'text-plain', 'x-office-document'], image: ['image-x-generic'], film: ['video-x-generic'], audio: ['audio-x-generic'], zip: ['package-x-generic', 'application-zip', 'application-x-archive'], file: ['application-octet-stream', 'unknown'] })) for (const n of names) place('mimetypes/' + n, file(k));
-save(`${T}/index.theme`, `[Icon Theme]\nName=Updraft\nComment=Icons for Updraft\nInherits=Adwaita,hicolor\nDirectories=scalable/apps,scalable/places,scalable/mimetypes\n\n${['apps:Applications', 'places:Places', 'mimetypes:MimeTypes'].map(x => { const [d, c] = x.split(':'); return `[scalable/${d}]\nContext=${c}\nSize=64\nMinSize=8\nMaxSize=512\nType=Scalable\n` }).join('\n')}`);
+save(`${T}/index.theme`, `[Icon Theme]\nName=Upario\nComment=Icons for Upario\nInherits=Adwaita,hicolor\nDirectories=scalable/apps,scalable/places,scalable/mimetypes\n\n${['apps:Applications', 'places:Places', 'mimetypes:MimeTypes'].map(x => { const [d, c] = x.split(':'); return `[scalable/${d}]\nContext=${c}\nSize=64\nMinSize=8\nMaxSize=512\nType=Scalable\n` }).join('\n')}`);
 
 /* ---------- wallpapers, start-up screen, sign-in, installer ---------- */
-const css = read('../preview/style.css'), vars = n => Object.fromEntries([...css.match(new RegExp(`^\\.${n}\\{([^}]*)\\}`, 'm'))[1].matchAll(/(--\w+):([^;]+)/g)].map(m => [m[1], m[2]]));
+const css = read('../preview/style.css'), vars = n => Object.fromEntries([...(css.match(new RegExp(`^\\.${n}\\{([^}]*)\\}`, 'm'))?.[1] || '').matchAll(/(--\w+):([^;]+)/g)].map(m => [m[1], m[2]]));
 const paint = (n, w, h) => { const v = vars(n); return scene(n).replace(/var\((--\w+)\)/g, (_, k) => v[k]).replace(/<svg[^>]*>/, `<svg ${X} width="${w}" height="${h}" viewBox="0 0 1600 1000" preserveAspectRatio="xMaxYMid slice">`) };
 const jpg = (f, svg, w, h) => { const t = f + '.png'; png(t, svg, w, h); execFileSync('convert', [path.join(out, t), '-quality', '92', path.join(out, f)]); fs.rmSync(path.join(out, t)) };
 for (const n of ['current', 'ember', 'midnight']) jpg(`usr/share/backgrounds/updraft/${n}.jpg`, paint(n, 2560, 1600), 2560, 1600);
-const word = (size, fill = '#fff') => `<svg ${X} viewBox="7 0 180 52" width="${size}"><g transform="translate(2 2)">${logo(fill)}</g><text x="60" y="38" font-family="Hanken Grotesk" font-weight="700" font-size="36" fill="${fill}">Updraft</text></svg>`;
+const text = (x, y, size, fill, more = '') => `<text x="${x}" y="${y}" font-family="Outfit" font-weight="600" font-size="${size}" letter-spacing="${-.03 * size}" fill="${fill}"${more}>upario</text>`;
+const word = fill => `<svg ${X} viewBox="0 0 182 52"><g transform="translate(2 2)">${logo()}</g>${text(59, 39, 40, fill)}</svg>`, stack = `<svg ${X} viewBox="0 0 240 250"><g transform="translate(46 4) scale(3.080)">${logo()}</g>${text(119, 226, 62, '#fff', ' text-anchor="middle"')}</svg>`;
 const P = 'usr/share/plymouth/themes/updraft/';
-png(P + 'logo.png', word(360), 360, 104);
+png(P + 'back.png', `<svg ${X} viewBox="0 0 1280 800"><defs><radialGradient id="g" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(154 800) scale(1536 720)"><stop stop-color="#2743e6"/><stop offset=".6" stop-color="#080e30"/></radialGradient></defs><rect width="1280" height="800" fill="url(#g)"/></svg>`, 1280, 800);
+png(P + 'logo.png', stack, 240, 250);
 png(P + 'track.png', `<svg ${X} viewBox="0 0 260 6"><rect width="260" height="6" rx="3" fill="#fff" fill-opacity=".18"/></svg>`, 260, 6);
-png(P + 'fill.png', `<svg ${X} viewBox="0 0 260 6"><rect width="260" height="6" rx="3" fill="#7fd0c4"/></svg>`, 260, 6);
-png(P + 'field.png', `<svg ${X} viewBox="0 0 360 48"><rect x="1" y="1" width="358" height="46" rx="12" fill="#0f2b2f" stroke="#5fb8ad"/></svg>`, 360, 48);
+png(P + 'fill.png', `<svg ${X} viewBox="0 0 260 6"><rect width="260" height="6" rx="3" fill="#fff"/></svg>`, 260, 6);
+png(P + 'field.png', `<svg ${X} viewBox="0 0 360 48"><rect x="1" y="1" width="358" height="46" rx="12" fill="#0d1542" stroke="#6f8bff"/></svg>`, 360, 48);
 png(P + 'dot.png', `<svg ${X} viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#fff"/></svg>`, 12, 12);
 const C = 'etc/calamares/branding/updraft/';
-png(C + 'logo.png', brand, 192, 192); png(C + 'welcome.png', word(360, '#0b6b68'), 360, 104); jpg(C + 'slide.jpg', paint('current', 1200, 750), 1200, 750);
-png('boot/grub-background.png', paint('midnight', 1920, 1080), 1920, 1080);
+png(C + 'logo.png', brand, 192, 192); png(C + 'welcome.png', word('#0c1030'), 364, 104); jpg(C + 'slide.jpg', paint('current', 1200, 750), 1200, 750);
+// The start menu stretches its picture to fit the screen, so this one goes without the round shapes.
+png('boot/grub-background.png', paint('midnight', 1920, 1080).replace(/<circle[^>]*>/g, ''), 1920, 1080);
 png('usr/share/pixmaps/updraft.png', brand, 128, 128);
 
 /* ---------- window frames ---------- */
 const H_ = 38, R = 12, B = 4;
-for (const [name, c] of Object.entries({ Updraft: { on: '#eef3ef', off: '#f5f7f3', ink: '#14282b', dim: '#8a9a9a', line: '#cdd9d5', hover: '#d3deda' }, 'Updraft-dark': { on: '#0c1b1e', off: '#122326', ink: '#e9f3f0', dim: '#6d8584', line: '#294046', hover: '#2a4247' } })) {
+for (const [name, c] of Object.entries({ Updraft: { on: '#f0f2fa', off: '#f7f8fd', ink: '#0c1030', dim: '#868dab', line: '#d3d8ea', hover: '#dce1f2' }, 'Updraft-dark': { on: '#0c1026', off: '#11162f', ink: '#eceffd', dim: '#727ba6', line: '#2a3158', hover: '#2a3158' } })) {
   const d = `usr/share/themes/${name}/xfwm4/`, svg = (w, h, x) => `<svg ${X} width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">${x}</svg>`, img = (f, w, h, x) => png(d + f + '.png', svg(w, h, x), w, h);
   for (const s of ['active', 'inactive']) { const bg = s === 'active' ? c.on : c.off, ink = s === 'active' ? c.ink : c.dim;
     for (let i = 1; i < 6; i++) img(`title-${i}-${s}`, 8, H_, `<rect width="8" height="${H_}" fill="${bg}"/><rect width="8" height="1" fill="${c.line}"/>`);
@@ -65,18 +68,18 @@ for (const [name, c] of Object.entries({ Updraft: { on: '#eef3ef', off: '#f5f7f3
   save(d + 'themerc', `active_text_color=${c.ink}\ninactive_text_color=${c.dim}\nbutton_offset=6\nbutton_spacing=0\nbutton_layout=O|HMC\nfull_width_title=true\ntitle_alignment=left\ntitle_horizontal_offset=8\ntitle_vertical_offset_active=0\ntitle_vertical_offset_inactive=0\ntitle_shadow_active=false\ntitle_shadow_inactive=false\nshow_app_icon=true\nshadow_delta_height=6\nshadow_delta_width=-4\nshadow_delta_x=-4\nshadow_delta_y=-6\nshadow_opacity=45\n`);
   const dark = name.endsWith('dark'), n = dark ? '-dark' : '';
   save(`usr/share/themes/${name}/gtk-3.0/gtk.css`, `@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained${n}.css");
-@define-color updraft ${dark ? '#17938b' : '#0b6b68'};
+@define-color updraft ${dark ? '#4562f7' : '#2b4df5'};
 @define-color theme_selected_bg_color @updraft;
 * { -gtk-icon-style: requested; }
-window, .background, window:backdrop, .background:backdrop { background-color: ${dark ? '#13262a' : '#fffdf9'}; color: ${c.ink}; }
-.view, iconview, treeview.view, textview text, .view:backdrop, iconview:backdrop, treeview.view:backdrop, textview text:backdrop, scrolledwindow, viewport { background-color: ${dark ? '#13262a' : '#fffdf9'}; color: ${c.ink}; }
+window, .background, window:backdrop, .background:backdrop { background-color: ${dark ? '#141a38' : '#ffffff'}; color: ${c.ink}; }
+.view, iconview, treeview.view, textview text, .view:backdrop, iconview:backdrop, treeview.view:backdrop, textview text:backdrop, scrolledwindow, viewport { background-color: ${dark ? '#141a38' : '#ffffff'}; color: ${c.ink}; }
 toolbar, .toolbar, menubar, .sidebar, .sidebar .view, statusbar, .primary-toolbar, toolbar:backdrop, .toolbar:backdrop, menubar:backdrop, .sidebar:backdrop, .sidebar .view:backdrop, statusbar:backdrop, .primary-toolbar:backdrop { background-color: ${c.on}; background-image: none; border-color: ${c.line}; }
 selection, *:selected, .view:selected, treeview.view:selected, iconview:selected, row:selected, text selection, entry selection { background-color: @updraft; color: #fff; }
 button.suggested-action, switch:checked, check:checked, radio:checked, progressbar progress, scale highlight { background-color: @updraft; background-image: none; border-color: @updraft; color: #fff; }
 button { border-radius: 8px; }
-entry, entry:backdrop { border-radius: 9px; background-color: ${dark ? '#0f2024' : '#ffffff'}; background-image: none; border-color: ${c.line}; color: ${c.ink}; }
+entry, entry:backdrop { border-radius: 9px; background-color: ${dark ? '#0e1330' : '#ffffff'}; background-image: none; border-color: ${c.line}; color: ${c.ink}; }
 entry:focus { border-color: @updraft; box-shadow: inset 0 0 0 1px @updraft; }
-menu, .menu, .context-menu, popover.background { background-color: ${dark ? '#13262a' : '#fffdf9'}; border-color: ${c.line}; }
+menu, .menu, .context-menu, popover.background { background-color: ${dark ? '#141a38' : '#ffffff'}; border-color: ${c.line}; }
 menuitem:hover, .menu menuitem:hover { background-color: @updraft; color: #fff; }
 `);
   save(`usr/share/themes/${name}/index.theme`, `[Desktop Entry]\nType=X-GNOME-Metatheme\nName=${name}\n\n[X-GNOME-Metatheme]\nGtkTheme=${name}\nIconTheme=Updraft\n`);

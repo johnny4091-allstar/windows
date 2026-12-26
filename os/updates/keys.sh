@@ -10,7 +10,7 @@ for try in 1 2 3 4 5; do
   cp "$here/site.mjs" "$dir/"
   cd "$dir"; git add -A
   if git diff --cached --quiet; then ok=1; else
-    git -c user.name="Updraft keys" -c user.email=noreply@github.com commit -q -m "License keys: $ACTION"
+    git -c user.name="Upario keys" -c user.email=noreply@github.com commit -q -m "License keys: $ACTION"
     git push -q origin updates && ok=1 || ok=
   fi
   cd /; rm -rf "$dir"

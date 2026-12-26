@@ -1,5 +1,5 @@
 # The licence key button: Actions > License keys > Run workflow.
-# It changes the list of keys on the branch "updates" and waits until Updraft computers see the change.
+# It changes the list of keys on the branch "updates" and waits until Upario computers see the change.
 name: License keys
 
 on:
@@ -46,5 +46,5 @@ jobs:
           os/updates/keys.sh "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" show.md wait.txt
           cat show.md >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Wait until Updraft computers see it
+      - name: Wait until Upario computers see it
         run: node os/updates/check.mjs os/files/etc/updraft/channel.json "$(cat wait.txt)" 12

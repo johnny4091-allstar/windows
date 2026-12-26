@@ -1,6 +1,6 @@
 [Desktop Entry]
-Name=Updraft
-Comment=The Updraft desktop
+Name=Upario
+Comment=The Upario desktop
 Exec=updraft-session
 TryExec=updraft-session
 Type=Application

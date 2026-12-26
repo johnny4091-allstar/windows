@@ -32,6 +32,6 @@ if (action === 'make') {
   if (!hit.length) fail('There is no such key. Choose "Show all keys" to see the list.');
   if (hit.length > 1) fail('More than one key ends like that. Give the whole key.');
   hit[0].on = action === 'on'; save();
-  done(`## The key is ${action}\n\n${table(hit)}\n\n${action === 'off' ? 'Computers with this key notice within about 6 hours, or at the next sign-in. They keep working, but stop getting new versions of Updraft once the trial is over.' : 'It works again.'}`, [(action === 'on' ? '+' : '-') + hit[0].id]);
+  done(`## The key is ${action}\n\n${table(hit)}\n\n${action === 'off' ? 'Computers with this key notice within about 6 hours, or at the next sign-in. They keep working, but stop getting new versions of Upario once the trial is over.' : 'It works again.'}`, [(action === 'on' ? '+' : '-') + hit[0].id]);
 } else if (action === 'list') done(`## License keys\n\n${list.filter(r => r.on).length} on, ${list.filter(r => !r.on).length} off\n\n${table(list)}`);
 else fail('Unknown action.');

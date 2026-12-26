@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Your side of Updraft: publish new versions and issue licence keys.
+"""Your side of Upario: publish new versions and issue licence keys.
 
   updraft-maker setup  https://updates.example.com   once: makes your signing key and connects the ISO build to that address
   updraft-maker key    "Order 1001" [--count 5]       create licence keys to sell
