@@ -64,6 +64,18 @@ Until step 1 is done, the system works without a key and says so in Settings.
 
 What a key controls: new versions of Updraft. After the trial, the computer, the files on it and security fixes keep working. The programs inside, such as Linux and Firefox, are open source and stay free to use. Someone determined can get around the key check.
 
+## Choose what App Depot offers
+
+`os/programs/list.txt` holds one line for each program: its category, where it comes from, its name and a short description. After a change, run:
+
+    python3 os/programs/build.py /tmp/updraft-programs
+
+It checks that every program still exists at Debian or Flathub, collects the logos and writes `preview/programs.js` and `preview/programs.webp`. The installer accepts only what is on that list.
+
+The logos and names belong to the makers of those programs. Some makers have rules for showing them, so read those before you sell Updraft.
+
+Programs from Debian get security fixes by themselves. Programs from Flathub update once a day. The first one from Flathub also downloads shared parts of 1 GB or more.
+
 ## Faster uploads
 
 Updraft sends data with BBR, which is part of Linux, instead of the usual method. Measured between simulated machines on a 20 Mbit/s upload line with 40 ms delay:
@@ -82,6 +94,8 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `shell/updraft-shell` | The desktop program: windows, rail, launcher, notifications |
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
 | `shell/helper`, `shell/password` | The only parts that run as administrator: updates, App Depot, changing your password |
+| `shell/wine` | Opens a Windows program with Wine, or asks which one |
+| `programs/` | The programs in App Depot. See below |
 | `shell/native*.js`, `os.css` | Connects the screens in `../preview` to the real computer |
 | `files/` | Settings copied into the system: sign-in screen, shortcuts, installer |
 | `assets.mjs` | Draws icons, wallpapers, window frames and the start-up screen |

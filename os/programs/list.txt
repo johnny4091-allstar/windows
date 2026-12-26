@@ -1,0 +1,354 @@
+# Every program in App Depot, one a line:  kind | packages | name | what it is for | extras
+#   kind      work, create, media, games, chat, school, tools, code, addons
+#   packages  Debian package names, the main one first, or flathub:<id>
+#   extras    app=<menu entry>  icon=<file in the package>  size=<large downloads only>  note=<where an add-on works>  art=<glyph>
+# After a change run  python3 os/programs/build.py  which checks each line and collects the logos.
+
+work | abiword | AbiWord | Light word processor
+work | calibre | Calibre | Manage and convert e-books | app=calibre-gui.desktop
+work | gnome-contacts | Contacts | Address book
+work | dia | Dia | Flow charts and diagrams
+work | simple-scan | Document Scanner | Scan paper to a file
+work | flathub:com.jgraph.drawio.desktop | draw.io | Diagrams and flow charts
+work | endeavour | Endeavour | To-do lists
+work | evolution | Evolution | Email, calendar and tasks in one window
+work | focuswriter | FocusWriter | Writing without distractions
+work | foliate | Foliate | Comfortable e-book reader
+work | flathub:org.freeplane.App | Freeplane | Mind maps
+work | geary | Geary | Simple email
+work | ghostwriter | Ghostwriter | Markdown writing
+work | glabels | gLabels | Labels and business cards
+work | gnucash | GnuCash | Accounts for home or a small business
+work | gnumeric | Gnumeric | Light spreadsheet
+work | homebank | HomeBank | Household budget
+work | flathub:net.cozic.joplin_desktop | Joplin | Notes that sync
+work | kmymoney | KMyMoney | Personal finance manager
+work | libreoffice-common libreoffice-writer libreoffice-calc libreoffice-impress libreoffice-gtk3 | LibreOffice | Documents, spreadsheets and slides | app=libreoffice-startcenter.desktop;icon=/usr/share/icons/hicolor/128x128/apps/libreoffice-main.png
+work | flathub:com.logseq.Logseq | Logseq | Outlines and notes
+work | flathub:md.obsidian.Obsidian | Obsidian | Linked notes
+work | okular | Okular | Reads PDF, e-books and comics
+work | flathub:org.onlyoffice.desktopeditors | ONLYOFFICE | Works closely with Word, Excel and PowerPoint files
+work | pdfarranger | PDF Arranger | Merge, split and turn PDF pages
+work | flathub:io.github.alainm23.planify | Planify | Tasks and projects
+work | rednotebook | RedNotebook | Diary with a calendar
+work | scribus | Scribus | Magazine, leaflet and book layout
+work | flathub:com.super_productivity.SuperProductivity | Super Productivity | Tasks with a timer
+work | thunderbird | Thunderbird | Email, contacts and calendars
+work | flathub:com.todoist.Todoist | Todoist | To-do lists
+work | flathub:com.wps.Office | WPS Office | Familiar office suite | size=670 MB
+work | xournalpp | Xournal++ | Handwritten notes and PDF marking
+work | zim | Zim | A personal wiki for notes
+work | flathub:org.zotero.Zotero | Zotero | Collect and cite sources
+
+create | ardour | Ardour | Studio recording and mixing
+create | audacity | Audacity | Record and edit sound
+create | flathub:com.bambulab.BambuStudio | Bambu Studio | Prepare 3D prints
+create | birdfont | BirdFont | Draw your own fonts
+create | blender | Blender | 3D models, animation and film
+create | cura | Cura | Prepare 3D prints
+create | darktable | darktable | Develop raw photos | icon=/usr/share/darktable/pixmaps/dt_logo_128x128.png
+create | digikam | digiKam | Organise a large photo library
+create | drawing | Drawing | Simple picture editor
+create | fontforge | FontForge | Design typefaces
+create | freecad | FreeCAD | Design parts in 3D | size=310 MB
+create | flathub:org.gaphor.Gaphor | Gaphor | Software and system models
+create | gimp | GIMP | Photo editing
+create | goxel | Goxel | Build with 3D blocks
+create | gthumb | gThumb | Browse and touch up photos
+create | handbrake | HandBrake | Convert video files
+create | hugin | Hugin | Stitch panoramas | app=hugin.desktop
+create | hydrogen | Hydrogen | Drum machine
+create | inkscape | Inkscape | Logos and vector drawings
+create | kdenlive | Kdenlive | Video editing
+create | kicad | KiCad | Circuit boards
+create | krita | Krita | Digital painting
+create | librecad | LibreCAD | 2D technical drawing
+create | flathub:com.github.libresprite.LibreSprite | LibreSprite | Pixel art and sprites
+create | lmms | LMMS | Make beats and songs
+create | mixxx | Mixxx | DJ decks
+create | musescore3 | MuseScore | Write sheet music
+create | mypaint | MyPaint | Painting with natural brushes
+create | obs-studio | OBS Studio | Record or stream your screen
+create | openscad | OpenSCAD | 3D models from code
+create | openshot-qt | OpenShot | Video editing for beginners
+create | flathub:io.github.nate_xyz.Paleta | Paleta | Colours from a picture
+create | pencil2d | Pencil2D | Hand-drawn animation
+create | flathub:com.github.PintaProject.Pinta | Pinta | Easy drawing and photo editing
+create | prusa-slicer | PrusaSlicer | Prepare 3D prints | app=PrusaSlicer.desktop;icon=/usr/share/icons/hicolor/128x128/apps/PrusaSlicer.png
+create | rawtherapee | RawTherapee | Raw photo processing
+create | simplescreenrecorder | Screen Recorder | Record the screen to a video
+create | shotcut | Shotcut | Simple video editing
+create | shotwell | Shotwell | Photo album
+create | solvespace | SolveSpace | 3D design with constraints
+create | sweethome3d | Sweet Home 3D | Plan rooms and furniture
+create | flathub:io.gitlab.adhami3310.Converter | Switcheroo | Convert pictures
+create | flathub:org.synfig.SynfigStudio | Synfig Studio | 2D animation
+create | flathub:org.upscayl.Upscayl | Upscayl | Make small pictures sharper
+
+media | flathub:io.bassi.Amberol | Amberol | Beautiful, simple music player
+media | asunder | Asunder | Copy CDs to files
+media | audacious | Audacious | Light music player
+media | brasero | Brasero | Burn CDs and DVDs
+media | cheese | Cheese | Take photos with the webcam
+media | easytag | EasyTAG | Edit song names and tags
+media | elisa | Elisa | Clean music player
+media | flathub:io.freetubeapp.FreeTube | FreeTube | Watch YouTube privately
+media | gpodder | gPodder | Follow podcasts
+media | flathub:org.jellyfin.JellyfinDesktop | Jellyfin | Films and music from your server
+media | k3b | K3b | Burn and copy discs
+media | kodi | Kodi | A media centre for the TV
+media | lollypop | Lollypop | Music library with album art
+media | mediainfo-gui | MediaInfo | Look inside media files
+media | mpv | mpv | Small, fast video player
+media | flathub:org.nickvision.tubeconverter | Parabolic | Save web video and audio
+media | parlatype | Parlatype | Type up recordings
+media | picard | Picard | Name your music files automatically
+media | flathub:tv.plex.PlexDesktop | Plex | Films and series from your server
+media | flathub:com.plexamp.Plexamp | Plexamp | Music from your Plex server
+media | gnome-podcasts | Podcasts | Listen to your shows
+media | quodlibet | Quod Libet | For very large music collections
+media | rhythmbox | Rhythmbox | Music, radio and podcasts
+media | shortwave | Shortwave | Internet radio
+media | soundconverter | Sound Converter | Change audio formats
+media | flathub:com.spotify.Client | Spotify | Music and podcasts
+media | strawberry | Strawberry | Music library and player
+media | subtitleeditor | Subtitle Editor | Write and time subtitles
+media | vlc | VLC | Plays almost any video or music file
+media | webcamoid | Webcamoid | Webcam effects
+
+games | 0ad | 0 A.D. | Build an ancient civilisation | size=1.4 GB
+games | gnome-2048 | 2048 | Join the numbers
+games | aisleriot | AisleRiot | More than 80 solitaires
+games | armagetronad | Armagetron | Light-cycle racing
+games | wesnoth-1.18 wesnoth-1.18-data wesnoth-1.18-music | Battle for Wesnoth | Fantasy strategy
+games | bomber | Bomber | Flatten the city
+games | gnome-chess | Chess | Play the computer or a friend
+games | colobot | Colobot | Program robots to win
+games | dolphin-emu | Dolphin | Console game emulator
+games | dosbox | DOSBox | Runs old DOS games
+games | flathub:io.github.endless_sky.endless_sky | Endless Sky | Trade and fight in space
+games | extremetuxracer | Extreme Tux Racer | Slide down the mountain
+games | five-or-more | Five or More | Line up the balls
+games | flightgear | FlightGear | Flight simulator | app=org.flightgear.FlightGear.desktop;size=1.4 GB
+games | four-in-a-row | Four-in-a-row | Beat the computer to four
+games | freeciv-client-gtk3 | Freeciv | Lead a civilisation
+games | freedoom | Freedoom | Classic first-person shooter | app=io.github.freedoom.Phase1.desktop;icon=/usr/share/icons/io.github.freedoom.Phase1.png
+games | frozen-bubble | Frozen Bubble | Pop the bubbles
+games | hedgewars | Hedgewars | Hedgehogs with bazookas
+games | flathub:com.heroicgameslauncher.hgl | Heroic | Epic, GOG and Amazon games
+games | hitori | Hitori | Number logic
+games | flathub:io.itch.itch | itch | Independent games
+games | kpat | KPatience | Card games
+games | ksudoku | KSudoku | Sudoku and variants
+games | lincity-ng | LinCity | Build a city
+games | luanti | Luanti | Build and explore block worlds
+games | flathub:net.lutris.Lutris | Lutris | Install games from any shop
+games | gnome-mahjongg | Mahjongg | Match the tiles
+games | mgba-qt | mGBA | Handheld game emulator
+games | flathub:com.mojang.Minecraft | Minecraft Launcher | Needs a Minecraft account
+games | gnome-mines | Mines | Clear the minefield
+games | flathub:com.moonlight_stream.Moonlight | Moonlight | Stream games from your PC
+games | neverball | Neverball | Tilt the floor, roll the ball
+games | gnome-nibbles | Nibbles | Guide the worm
+games | openttd | OpenTTD | Run a transport company
+games | pingus | Pingus | Guide the penguins home
+games | flathub:org.ppsspp.PPSSPP | PPSSPP | Handheld console emulator
+games | flathub:org.prismlauncher.PrismLauncher | Prism Launcher | Play Minecraft with mods
+games | flathub:net.davidotek.pupgui2 | ProtonUp-Qt | Newer Proton for Steam games
+games | quadrapassel | Quadrapassel | Falling blocks
+games | retroarch | RetroArch | One front end for many consoles
+games | iagno | Reversi | Turn the discs
+games | scummvm | ScummVM | Plays classic adventure games
+games | simutrans | Simutrans | Transport simulator
+games | flathub:com.valvesoftware.Steam | Steam | Thousands of games, many made for Windows
+games | gnome-sudoku | Sudoku | Number puzzles
+games | supertux | SuperTux | Jump and run
+games | supertuxkart | SuperTuxKart | Kart racing, alone or online | size=650 MB
+games | swell-foop | Swell Foop | Clear the board
+games | teeworlds | Teeworlds | Fast online shooter
+games | gnome-tetravex | Tetravex | Match the edges
+games | torcs torcs-data | TORCS | Car racing | icon=/usr/share/games/torcs/Ticon.png;size=335 MB
+games | warzone2100 | Warzone 2100 | Real-time strategy | app=net.wz2100.warzone2100.desktop;icon=/usr/share/icons/net.wz2100.warzone2100.png;size=250 MB
+games | widelands | Widelands | Settle and trade | size=435 MB
+games | flathub:org.xonotic.Xonotic | Xonotic | Fast arena shooter | size=1.2 GB
+
+chat | flathub:com.anydesk.Anydesk | AnyDesk | Help someone from far away
+chat | flathub:com.brave.Browser | Brave | Browser that blocks ads and trackers
+chat | chromium | Chromium | A second web browser
+chat | deluge-gtk | Deluge | Torrent downloads with add-ons
+chat | dino-im | Dino | Private chat
+chat | flathub:com.discordapp.Discord | Discord | Voice, video and text chat
+chat | flathub:com.dropbox.Client | Dropbox | Files in the cloud
+chat | flathub:im.riot.Riot | Element | Matrix chat for teams
+chat | falkon | Falkon | Light web browser
+chat | filezilla | FileZilla | Move files to a web server
+chat | gajim | Gajim | Chat for teams and friends
+chat | flathub:com.google.Chrome | Google Chrome | The browser from Google
+chat | hexchat | HexChat | IRC chat rooms
+chat | flathub:org.jitsi.jitsi-meet | Jitsi Meet | Free video meetings
+chat | kdeconnect | KDE Connect | Link your phone to your computer | app=org.kde.kdeconnect.app.desktop
+chat | flathub:io.gitlab.librewolf-community | LibreWolf | Firefox tuned for privacy
+chat | liferea | Liferea | Follow news sites
+chat | flathub:org.localsend.localsend_app | LocalSend | Send files to nearby devices
+chat | gnome-maps | Maps | Find places and routes
+chat | flathub:com.microsoft.Edge | Microsoft Edge | The browser from Microsoft
+chat | mumble | Mumble | Voice chat for games
+chat | nextcloud-desktop | Nextcloud | Sync files with your own cloud
+chat | nheko | Nheko | Matrix chat
+chat | onionshare | OnionShare | Send files privately
+chat | flathub:com.opera.Opera | Opera | Browser with a sidebar
+chat | pidgin | Pidgin | One window for many chat services
+chat | flathub:com.github.IsmaelMartinez.teams_for_linux | Portal for Teams | Microsoft Teams in its own window
+chat | putty | PuTTY | Connect to servers
+chat | qbittorrent | qBittorrent | Torrent downloads with search
+chat | remmina | Remmina | Control another computer
+chat | flathub:com.rustdesk.RustDesk | RustDesk | Open remote desktop
+chat | flathub:org.signal.Signal | Signal | Private messages and calls
+chat | flathub:com.slack.Slack | Slack | Messages for work
+chat | syncthing-gtk | Syncthing | Sync folders between devices
+chat | flathub:org.telegram.desktop | Telegram | Messages and calls
+chat | flathub:org.torproject.torbrowser-launcher | Tor Browser | Browse privately
+chat | transmission-gtk | Transmission | Torrent downloads
+chat | flathub:com.viber.Viber | Viber | Messages and calls
+chat | flathub:com.vivaldi.Vivaldi | Vivaldi | Browser with many options
+chat | gnome-weather | Weather | Forecast for your town
+chat | epiphany-browser | Web | Simple web browser
+chat | flathub:com.rtosta.zapzap | ZapZap | WhatsApp Web in its own window
+chat | flathub:app.zen_browser.zen | Zen Browser | Calm, modern browser
+chat | flathub:us.zoom.Zoom | Zoom | Video meetings
+
+school | flathub:net.ankiweb.Anki | Anki | Flashcards that stick
+school | avogadro | Avogadro | Build molecules
+school | gcompris-qt gcompris-qt-data | GCompris | Over 100 activities for ages 2 to 10 | icon=/usr/share/icons/hicolor/256x256/apps/gcompris-qt.png
+school | geogebra | GeoGebra | Geometry and algebra
+school | octave | GNU Octave | Numerical maths
+school | goldendict-ng | GoldenDict | Dictionary look-up
+school | gramps | Gramps | Family tree
+school | kalzium | Kalzium | Periodic table
+school | kbruch | KBruch | Practise fractions
+school | kgeography | KGeography | Learn countries and capitals
+school | khangman | KHangman | Guess the word
+school | kig | Kig | Draw geometry
+school | flathub:org.kiwix.desktop | Kiwix | Wikipedia without the internet
+school | klavaro | Klavaro | Touch-typing lessons
+school | kstars | KStars | Desktop planetarium
+school | ktouch | KTouch | Typing tutor
+school | kturtle | KTurtle | First steps in programming
+school | labplot | LabPlot | Plot and analyse data
+school | marble-qt | Marble | A virtual globe
+school | minuet minuet-data | Minuet | Ear training | icon=/usr/share/icons/hicolor/128x128/apps/minuet.png
+school | parley | Parley | Vocabulary trainer
+school | qalculate-gtk | Qalculate! | Calculator that knows units
+school | flathub:edu.mit.Scratch | Scratch | Coding with blocks
+school | stellarium | Stellarium | The night sky on your screen | size=330 MB
+school | step | Step | Physics experiments
+school | flathub:org.turbowarp.TurboWarp | TurboWarp | Scratch projects, faster
+school | tuxpaint | Tux Paint | Drawing for children
+school | tuxtype | Tux Typing | Learn to type by playing
+school | wxmaxima | wxMaxima | Algebra and calculus
+
+tools | engrampa | Archive Manager | Open and make zip files
+tools | deja-dup | Backups | Automatic backups
+tools | flathub:com.bitwarden.desktop | Bitwarden | Password manager that syncs
+tools | bleachbit | BleachBit | Clear out old files | app=org.bleachbit.BleachBit.desktop
+tools | flathub:com.usebottles.bottles | Bottles | Run Windows programs, one box each
+tools | gnome-boxes | Boxes | Try other systems in a window
+tools | catfish | Catfish | Search for files
+tools | gnome-characters | Characters | Symbols and emoji
+tools | clamtk | ClamTk | Virus scanner
+tools | gnome-clocks | Clocks | World clocks, alarms and timers
+tools | gcolor3 | Color Picker | Pick a colour from the screen
+tools | copyq | CopyQ | Clipboard history
+tools | cpu-x | CPU-X | Processor and graphics details
+tools | flathub:org.cryptomator.Cryptomator | Cryptomator | Lock files in the cloud
+tools | baobab | Disk Usage | See what fills your disk
+tools | gnome-disk-utility | Disks | Check and format drives
+tools | gufw | Firewall | Choose what may connect
+tools | gnome-firmware | Firmware | Update the chips in your computer
+tools | flameshot | Flameshot | Screenshots with arrows and notes
+tools | flathub:com.github.tchx84.Flatseal | Flatseal | What Flathub apps may use
+tools | font-manager | Font Manager | Preview and compare fonts
+tools | fsearch | FSearch | Instant file search
+tools | gparted | GParted | Change disk partitions
+tools | grsync | Grsync | Copy folders and keep them the same
+tools | gsmartcontrol | GSmartControl | Check drive health
+tools | hplip-gui hplip-data | HP Device Manager | HP printers and scanners | app=hplip.desktop;icon=/usr/share/hplip/data/images/128x128/hp_logo.png
+tools | kcolorchooser | KColorChooser | Pick a colour from the screen
+tools | keepassxc-full | KeePassXC | Password manager | icon=/usr/share/icons/hicolor/scalable/apps/keepassxc.svg
+tools | kmag | Magnifier | Enlarge part of the screen
+tools | meld | Meld | Compare files and folders
+tools | flathub:io.missioncenter.MissionCenter | Mission Center | Watch processor, memory and graphics
+tools | onboard | On-screen Keyboard | Type with a mouse or touch screen
+tools | flathub:org.openrgb.OpenRGB | OpenRGB | Keyboard and case lights
+tools | seahorse | Passwords and Keys | Saved passwords and keys
+tools | flathub:io.github.peazip.PeaZip | PeaZip | Opens over 200 archive types
+tools | piper | Piper | Gaming mouse buttons
+tools | system-config-printer cups printer-driver-all | Printers | Add and manage printers
+tools | flathub:me.proton.Mail | Proton Mail | Encrypted email
+tools | flathub:me.proton.Pass | Proton Pass | Passwords and aliases
+tools | flathub:com.protonvpn.www | Proton VPN | Private internet connection
+tools | psensor | Psensor | Watch temperatures
+tools | qdirstat | QDirStat | Find large folders
+tools | flathub:org.raspberrypi.rpi-imager | Raspberry Pi Imager | Write SD cards
+tools | solaar | Solaar | Logitech keyboards and mice
+tools | synaptic | Synaptic | Every package Debian has
+tools | hardinfo2 | System Information | What is inside this computer
+tools | timeshift | Timeshift | Restore the system to an earlier day
+tools | virt-manager | Virtual Machine Manager | Run whole virtual computers
+tools | wine wine64 | Wine | Runs many 64-bit Windows programs, but not all | app=wine.desktop;icon=/usr/share/icons/hicolor/scalable/apps/wine-stable.svg
+tools | flathub:com.yubico.yubioath | Yubico Authenticator | Sign-in codes with a YubiKey
+
+code | flathub:com.google.AndroidStudio | Android Studio | Make Android apps | size=1.6 GB
+code | arduino | Arduino | Program Arduino boards
+code | flathub:cc.arduino.IDE2 | Arduino IDE 2 | Program Arduino boards
+code | bluefish | Bluefish | Web pages and code
+code | gnome-builder | Builder | Make GNOME apps
+code | codeblocks codeblocks-common | Code::Blocks | C and C++
+code | cutecom | CuteCom | Serial terminal
+code | sqlitebrowser | DB Browser | Look inside SQLite databases
+code | flathub:io.dbeaver.DBeaverCommunity | DBeaver | Work with databases
+code | emacs-gtk emacs-common | Emacs | The editor that does everything | app=emacs.desktop;icon=/usr/share/icons/hicolor/128x128/apps/emacs.png
+code | geany | Geany | Small, quick code editor
+code | ghex | GHex | Edit raw bytes
+code | git-cola | Git Cola | Commit and push with buttons | app=git-cola.desktop
+code | gitg | gitg | See a project's history
+code | glade | Glade | Draw window layouts
+code | flathub:org.godotengine.Godot | Godot | Make your own games
+code | idle idle-python3.13 | IDLE | Python's own editor | app=idle.desktop;icon=/usr/lib/python3.13/idlelib/Icons/idle_256.png
+code | flathub:com.jetbrains.IntelliJ-IDEA-Community | IntelliJ IDEA | Java and Kotlin | size=850 MB
+code | kate | Kate | Code editor with many languages
+code | kdevelop | KDevelop | Large C++ and Python projects
+code | kdiff3 | KDiff3 | Merge changes
+code | flathub:com.getpostman.Postman | Postman | Test web services
+code | flathub:com.jetbrains.PyCharm-Community | PyCharm | Python projects | size=680 MB
+code | qtcreator | Qt Creator | Apps in C++ and Qt
+code | spyder | Spyder | Python for science | app=spyder.desktop;icon=/usr/share/icons/spyder.png
+code | thonny | Thonny | Python for beginners
+code | flathub:com.unity.UnityHub | Unity Hub | Make games with Unity
+code | vim-gtk3 vim-gui-common vim-common | Vim | Keyboard-driven editor | app=gvim.desktop;icon=/usr/share/icons/hicolor/scalable/apps/gvim.svg
+code | flathub:com.visualstudio.code | Visual Studio Code | Popular code editor
+code | flathub:com.vscodium.codium | VSCodium | VS Code without tracking
+code | wireshark | Wireshark | See network traffic
+code | zeal | Zeal | Offline programming manuals
+code | flathub:dev.zed.Zed | Zed | Very fast code editor
+
+addons | fonts-firacode fonts-jetbrains-mono fonts-cascadia-code | Code fonts | Fira Code, JetBrains Mono and Cascadia Code | note=Pick them in any program;art=fonts
+addons | fonts-lato fonts-roboto fonts-open-sans fonts-inter | Design fonts | Lato, Roboto, Open Sans and Inter | note=Pick them in any program;art=fonts
+addons | fonts-noto-cjk | East Asian fonts | Chinese, Japanese and Korean text | note=Used on its own when needed;art=fonts
+addons | hunspell-en-gb hunspell-en-us mythes-en-us | English spelling | Spelling and synonyms | note=Works in writing programs;art=spell
+addons | gamemode mangohud | Game boost | Gives games priority and can show frames per second | note=Games that support it use it;art=boost
+addons | openjdk-21-jre | Java | Runs programs written in Java | note=Java programs now open;art=java
+addons | webext-keepassxc-browser | KeePassXC for browsers | Fills in passwords from KeePassXC | note=Restart your browser to use it;icon=/usr/share/chromium/extensions/keepassxc-browser/icons/keepassxc_128x128.png
+addons | krita-gmic | Krita filters | Hundreds of picture effects for Krita | note=Works in Krita;art=preview
+addons | gstreamer1.0-plugins-ugly gstreamer1.0-libav gstreamer1.0-plugins-bad | More formats | Plays more kinds of video and music | note=Works in every player;art=codec
+addons | hunspell-es hunspell-fr hunspell-de-de hunspell-it hunspell-pt-br | More spelling | Spanish, French, German, Italian and Portuguese | note=Works in writing programs;art=spell
+addons | fonts-crosextra-carlito fonts-crosextra-caladea fonts-liberation | Office fonts | Same widths as Calibri, Cambria, Arial and Times New Roman | note=Pick them in any program;art=fonts
+addons | webext-privacy-badger | Privacy Badger | Stops hidden trackers in Firefox | note=Restart Firefox to use it;icon=/usr/share/webext/privacy-badger/icons/badger-128.png
+addons | orca | Screen reader | Reads the screen aloud | app=orca.desktop
+addons | lsp-plugins calf-plugins | Studio effects | Over 200 sound effects for Ardour and LMMS | note=Works in your sound studio;art=codec
+addons | webext-ublock-origin-firefox | uBlock Origin | Blocks ads and trackers in Firefox | note=Restart Firefox to use it;icon=/usr/share/mozilla/extensions/*/uBlock0@raymondhill.net/img/ublock.svg
+addons | ffmpegthumbnailer tumbler-plugins-extra | Video previews | Shows a picture for each video in Files | note=Works in Files;art=preview
+addons | webext-vimium-firefox | Vimium | Browse with the keyboard in Firefox | note=Restart Firefox to use it;icon=/usr/share/mozilla/extensions/*/*/icons/icon128.png
+addons | sane-airscan | Wireless scanners | Finds scanners on your network | note=Works in Document Scanner;art=scan
+addons | fonts-noto-core fonts-noto-extra | World fonts | Hundreds of other writing systems | note=Used on its own when needed;art=fonts
+addons | thunar-archive-plugin engrampa | Zip menu | Make and open zip files with a right-click in Files | note=Right-click a file in Files;art=zip

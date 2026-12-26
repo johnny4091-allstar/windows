@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Wine
+Comment=Open a Windows program
+Exec=/usr/lib/updraft/wine %f
+Icon=wine-stable
+Categories=Utility;
+MimeType=application/x-ms-dos-executable;application/vnd.microsoft.portable-executable;application/x-msdownload;application/x-msi;

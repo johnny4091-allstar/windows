@@ -5,11 +5,13 @@ const HUBPIC={
   tide:'<svg class="pic" viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#0d3245" d="M0 0h300v130H0z"/>'+[[60,0],[150,90],[240,0]].map(([x,r])=>`<g transform="translate(${x} 65) rotate(${r})"><circle r="38" fill="#164c66"/><circle r="38" fill="none" stroke="${r?'#4a8aa3':'#ffc36b'}" stroke-width="4"/><path d="M0-27 9 6a9.500 9.500 0 1 1-18 0Z" fill="#eaf6f8"/></g>`).join('')+'</svg>',
   ridge:'<svg class="pic" viewBox="0 0 300 130" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><path fill="#c9d3a4" d="M0 0h300v130H0z"/><path fill="#90a561" d="M0 84 70 34l50 42 60-58 70 62 50-26v76H0Z"/><path fill="#5d7634" d="m180 18 70 62 50-26v76H96l58-86Z"/><path fill="#3b5019" d="M0 104c80-24 200-20 300 0v26H0Z"/><g font-family="Hanken Grotesk,sans-serif" font-weight="800" font-size="22" fill="#fff" text-anchor="middle"><rect x="48" y="66" width="42" height="42" rx="8" fill="#1f6299"/><text x="69" y="95">5</text><rect x="208" y="66" width="42" height="42" rx="8" fill="#a8481c"/><text x="229" y="95">3</text></g></svg>'};
 const score=(k,v)=>{S.games[k]=v;save();redraw('games')};
-APPS.games={t:'Games',w:700,h:340,d:'Three original games',draw(b){const best={drift:S.games.drift?`Best: level ${S.games.drift}`:'Not played yet',tide:S.games.tide?`Best: level ${S.games.tide}`:'Not played yet',ridge:S.games.ridge?`${S.games.ridge[0]} won, ${S.games.ridge[1]} lost`:'Not played yet'},l=Object.keys(G3).filter(usable);
-  b.innerHTML=`<div class="hub">${l.map(k=>`<button data-g="${k}">${HUBPIC[k]}<span><b>${G3[k][0]}</b><small>${G3[k][1]}</small><small>${best[k]}</small></span></button>`).join('')||'<p class="soft">All games are removed. Add them back in App Depot.</p>'}</div>`;b.onclick=e=>{const k=e.target.closest('[data-g]')?.dataset.g;if(k)openApp(k)}}};
+/* The ones that came with Updraft have a picture; games added from App Depot follow as tiles. */
+let moreGames=()=>ORDER.filter(k=>APPS[k]?.c==='games'&&!G3[k]&&usable(k)).map(k=>({k,t:APPS[k].t,h:ic(k)}));
+APPS.games={t:'Games',w:700,h:520,d:'Play, and find more games',draw(b){const best={drift:S.games.drift?`Best: level ${S.games.drift}`:'Not played yet',tide:S.games.tide?`Best: level ${S.games.tide}`:'Not played yet',ridge:S.games.ridge?`${S.games.ridge[0]} won, ${S.games.ridge[1]} lost`:'Not played yet'},l=Object.keys(G3).filter(usable),m=moreGames();
+  b.innerHTML=`<div class="hub">${l.map(k=>`<button data-g="${k}">${HUBPIC[k]}<span><b>${G3[k][0]}</b><small>${G3[k][1]}</small><small>${best[k]}</small></span></button>`).join('')}</div><div class="hubm">${m.length?`<div class="apps">${m.map(x=>`<button data-g="${esc(x.k)}">${x.h}<span>${esc(x.t)}</span></button>`).join('')}</div>`:''}<div class="row between"><p class="soft">Solitaire, Chess, Sudoku, Steam and many more are in App Depot.</p><button class="btn p" data-more>Add games</button></div></div>`;b.onclick=e=>{const t=e.target.closest('button');if(!t)return;if('more'in t.dataset)return openApp('store','games');openApp(t.dataset.g)}}};
 
 /* ---------- Ember Drift ---------- */
-APPS.drift={t:G3.drift[0],d:G3.drift[1],w:760,h:560,hid:true,draw(b,w){const W=720,H=440;let lv=w.lv||1,st='wait',e,lamps,rain,sparks=[],heat,press=null,raf,last=0,keys={};
+APPS.drift={t:G3.drift[0],d:G3.drift[1],w:760,h:560,draw(b,w){const W=720,H=440;let lv=w.lv||1,st='wait',e,lamps,rain,sparks=[],heat,press=null,raf,last=0,keys={};
   b.innerHTML=`<div class="play" style="background:#120f24;color:#fbeedd"><div class="hud"><span id="dl"></span><span id="dn"></span><span class="bar" style="background:#ffffff24"><i id="dh" style="background:#ff9a4a"></i></span></div><div class="field2"><canvas tabindex="0" aria-label="Game area. Press and hold, or use the arrow keys, to push the spark."></canvas><div class="veil"></div></div></div>`;
   const c=$('canvas',b),x=c.getContext('2d'),veil=$('.veil',b);
   const setup=()=>{const r=seeded(lv*131+7),n=Math.min(10,3+lv),k=Math.min(4,Math.floor(lv/2));e={x:60,y:H*.55,vx:0,vy:0};heat=100;sparks=[];lamps=Array.from({length:n},(_,i)=>({x:130+(W-190)*(i+.5)/n+(r()-.5)*24,y:80+r()*(H-190),on:false}));rain=Array.from({length:k},(_,i)=>({x:170+(W-260)*(i+.5)/k,w:56+r()*24,v:(r()<.5?-1:1)*(14+lv*3),a:r()*6}))};
@@ -39,7 +41,7 @@ APPS.drift={t:G3.drift[0],d:G3.drift[1],w:760,h:560,hid:true,draw(b,w){const W=7
   setup();show('Ember Drift','Press and hold near the spark to blow it away from your finger. Light every lantern, and stay out of the rain. Arrow keys work too.','Start');raf=requestAnimationFrame(loop);w.off=()=>cancelAnimationFrame(raf)}};
 
 /* ---------- Tidelock ---------- */
-APPS.tide={t:G3.tide[0],d:G3.tide[1],w:460,h:620,hid:true,draw(b,w){
+APPS.tide={t:G3.tide[0],d:G3.tide[1],w:460,h:620,draw(b,w){
   const near=(i,n)=>[i,i%n?i-1:-1,i%n<n-1?i+1:-1,i-n,i+n].filter(j=>j>=0&&j<n*n);
   const deal=l=>{const n=l<6?3:4,r=seeded(l*7919),k=Math.min(n*n-2,l+1),s={l,n,k,a:Array(n*n).fill(0),m:[],par:0},pick=[...Array(n*n).keys()].sort(()=>r()-.5).slice(0,k);pick.forEach(i=>{const t=l<3?1:1+Math.floor(r()*2);s.par+=t;near(i,n).forEach(j=>s.a[j]-=t*90)});if(s.a.every(v=>v%360===0)){s.a[0]-=0;near(0,n).forEach(j=>s.a[j]-=90);s.par++}return s};
   w.g??=deal((S.games.tide||0)+1);const s=w.g,ok=v=>v%360===0,done=()=>s.a.every(ok);
@@ -49,7 +51,7 @@ APPS.tide={t:G3.tide[0],d:G3.tide[1],w:460,h:620,hid:true,draw(b,w){
    if(d.a==='undo'&&s.m.length&&!done()){near(s.m.pop(),s.n).forEach(j=>s.a[j]-=90);paint()}if(d.a==='again'){w.g=deal(s.l);drawWin(w)}if(d.a==='next'){w.g=deal(s.l+1);drawWin(w)}}}};
 
 /* ---------- Ridge Claim ---------- */
-APPS.ridge={t:G3.ridge[0],d:G3.ridge[1],w:480,h:680,hid:true,draw(b,w){
+APPS.ridge={t:G3.ridge[0],d:G3.ridge[1],w:480,h:680,draw(b,w){
   const fresh=()=>({c:Array(25).fill(null),me:[1,1,2,2,3,3,4,4,5,5,6,6],it:[1,1,2,2,3,3,4,4,5,5,6,6],sel:-1,last:-1,turn:'me',msg:'Pick a height, then an empty space.'}),s=w.g??=fresh();w.hard??=false;
   const near=i=>[i%5?i-1:-1,i%5<4?i+1:-1,i-5,i+5].filter(j=>j>=0&&j<25&&j!==12),free=()=>s.c.map((v,i)=>v||i===12?-1:i).filter(i=>i>=0);
   const lay=(who,i,h)=>{s.c[i]={o:who,h};let f=0;near(i).forEach(j=>{const t=s.c[j];if(t&&t.o!==who&&t.h<h){t.o=who;f++}});s.last=i;return f};

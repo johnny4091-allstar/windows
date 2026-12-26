@@ -4,6 +4,7 @@ from pathlib import Path
 
 HELPER = "/usr/lib/updraft/helper"
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "updraft"
+SHARE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
 LIVE = os.path.isdir("/run/live/medium") or os.path.isdir("/lib/live/mount/medium")
 
 
@@ -287,9 +288,12 @@ def helper(*args, progress=None, stdin=None, path=HELPER):
     return last
 
 
-def installed(packages):
-    out = run("dpkg-query", "-W", "-f", "${Package} ${db:Status-Abbrev}\n", *packages)
-    return [l.split()[0] for l in out.splitlines() if l.split()[1:2] == ["ii"]]
+def installed():
+    """Which entries of App Depot are on this computer."""
+    items = json.loads((SHARE / "depot.json").read_text())
+    out = run("dpkg-query", "-W", "-f", "${Package} ${db:Status-Abbrev}\n", *{p["packages"][0] for p in items if "packages" in p})
+    have = {l.split()[0] for l in out.splitlines() if l.split()[1:2] == ["ii"]}
+    return [p["id"] for p in items if (p["packages"][0] in have if "packages" in p else Path("/var/lib/flatpak/app", p["flat"], "current").exists())]
 
 
 def channel():

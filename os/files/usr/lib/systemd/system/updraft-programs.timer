@@ -1,0 +1,7 @@
+[Unit]
+Description=Update programs that came from Flathub every day
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=4h
+Persistent=true

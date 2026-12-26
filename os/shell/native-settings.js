@@ -66,28 +66,31 @@ activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 char
   try{S.lic=(await call('activate',k)).lic}catch(e){return e.message}save();changed();toast('Updraft is activated','Thank you for buying a licence.');return''};
 connect=()=>begin().catch(e=>{console.error('start: '+e.message);toast('Part of the desktop did not start',e.message)});
 const begin=async()=>{cloud.mode='live';cloud.owner=false;
-  const [a,l,p]=await Promise.all([call('about'),call('licence'),call('programs')]);DATA.about=a;INFO.version=a.version;INFO.live=a.live;INFO.ready=l.ready;S.lic=l.lic;programs=p;
-  desktop();look();await pull();setInterval(pull,10000);save();
+  const [a,l,p]=await Promise.all([call('about'),call('licence'),call('programs')]);DATA.about=a;INFO.version=a.version;INFO.live=a.live;INFO.ready=l.ready;S.lic=l.lic;programs=p;recount().catch(()=>{});
+  desktop();look();warm();await pull();setInterval(pull,10000);save();
   S.start.filter(usable).forEach(k=>openApp(k));if(S.kbd)call('set_keyboard',S.kbd);
   if(!S.met){S.met=true;save();toast(INFO.live?'Welcome to Updraft':'Updraft is ready',INFO.live?'Look around freely. Your disk is not touched unless you choose Install.':'Press the Windows key to open the launcher.',INFO.live?'Install':'',INFO.live?()=>openApp('setup'):undefined)}
   const news2=async()=>{if(!INFO.ready||!INFO.online)return;try{await channel();const n=await call('recheck');S.lic=n.lic;save();changed();const r=latest();if(r&&S.told!==r.version){S.told=r.version;save();toast(`Updraft ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'))}}catch{}};
   setTimeout(news2,20000);setInterval(news2,6*36e5)};
 
-/* ---------- App Depot ---------- */
-const DEPOT={list:null,have:[],run:'',pct:0,text:''};
-const onProgress=m=>{if(m.op==='install'||m.op==='remove'){DEPOT.pct=m.pct;DEPOT.text=m.text;const b=wins.get('store')?.body,i=b&&$('[data-pct]',b);if(i){i.style.width=m.pct+'%';$('[data-ptext]',b).textContent=m.text}}
-  else{UP.pct=m.pct;UP.text=m.text;const b=wins.get('settings')?.body,i=b&&$('[data-pct]',b);if(i){i.style.width=m.pct+'%';$('[data-ptext]',b).textContent=m.text}}};
-const loadDepot=async()=>{const l=await call('depot');DEPOT.have=await call('installed',l.map(a=>a.packages[0]));DEPOT.list=l;redraw('store')};
-APPS.store.draw=b=>{if(!DEPOT.list){loadDepot().catch(e=>toast('App Depot did not open',e.message));b.innerHTML='<div class="pad"><p class="soft">Loading</p></div>';return}
-  const mineApps=ORDER.filter(k=>APPS[k]&&!APPS[k].prog&&!CORE.includes(k));
-  b.innerHTML=`<div class="depot">${INFO.live?'<div style="display:block"><p>You are trying Updraft from the drive. Programs you add here are gone after a restart and use up memory.</p></div>':''}${DEPOT.list.map(a=>{const on=DEPOT.have.includes(a.packages[0]);return`<div><span class="tile" style="background:linear-gradient(${esc(a.tone[0])},${esc(a.tone[1])})">${esc(a.t[0])}</span><span><b>${esc(a.t)}</b><p>${esc(a.d)}</p></span>${DEPOT.run===a.id?`<span class="stack2"><span class="pct"><i data-pct style="width:${DEPOT.pct}%"></i></span><small class="soft" data-ptext>${esc(DEPOT.text||'Starting')}</small></span>`:`<button class="btn ${on?'':'p'}" data-${on?'rm':'in'}="${a.id}" ${DEPOT.run?'disabled':''}>${on?'Remove':'Install'}</button>`}</div>`}).join('')}
-  ${mineApps.map(k=>`<div>${ic(k)}<span><b>${APPS[k].t}</b><p>${APPS[k].d||''}</p></span><button class="btn" data-${S.off.includes(k)?'on':'hide'}="${k}">${S.off.includes(k)?'Show':'Hide'}</button></div>`).join('')}</div><div class="tune" style="margin:0"><p class="soft">Programs come from Debian's signed package archive and are free, open-source software.</p></div>`;
-  b.onclick=async e=>{const d=e.target.closest('button')?.dataset;if(!d)return;
-    if(d.on||d.hide){const k=d.on||d.hide;if(d.on)S.off=S.off.filter(x=>x!==k);else{S.off.push(k);shut(k)}save();look();redraw('games');return redraw('store')}
-    const id=d.in||d.rm;if(!id||DEPOT.run)return;const a=DEPOT.list.find(x=>x.id===id);if(!INFO.online&&d.in)return toast('You are offline','Connect to the internet to install programs.');
-    Object.assign(DEPOT,{run:id,pct:0,text:''});redraw('store');
-    try{await call('helper',d.in?'install':'remove',...a.packages);toast(a.t+(d.in?' is installed':' is removed'),d.in?'Find it in the launcher.':'')}catch(x){toast(a.t+(d.in?' was not installed':' was not removed'),x.message)}
-    DEPOT.run='';loadDepot()}};
+/* ---------- App Depot: real programs, installed and removed by /usr/lib/updraft/helper ---------- */
+const showPct=(id,o)=>{const b=wins.get(id)?.body,i=b&&$('[data-pct]',b);if(i){i.style.width=o.pct+'%';$('[data-ptext]',b).textContent=o.text||'Starting'}};
+const onProgress=m=>{const shop=m.op==='install'||m.op==='remove',o=shop?SHOP:UP;o.pct=m.pct;o.text=m.text;showPct(shop?'store':'settings',o)};
+let have=new Set();
+const recount=async()=>{have=new Set(await call('installed'));SHOP.top=INFO.live?'<p class="soft">You are trying Updraft from the drive. Programs by other makers use up memory here and are gone after a restart.</p>':'';SHOP.ready=true};
+SHOP.ready=false;SHOP.has=p=>have.has(p.id);SHOP.shown=p=>!!p.app&&there(p.app);SHOP.open=p=>openApp(p.app);
+{const d=APPS.store.draw;let asked=false;APPS.store.draw=(b,w)=>{d(b,w);if(!SHOP.ready&&!asked){asked=true;recount().then(()=>redraw('store'),e=>{asked=false;toast('App Depot did not open',e.message)})}}}
+const nap=t=>new Promise(r=>setTimeout(r,t));
+const change=async(p,add)=>{if(SHOP.busy)return toast('One at a time','Wait until the other program is finished.');if(add&&!INFO.online)return toast('You are offline','Connect to the internet to add programs.');
+  Object.assign(SHOP,{busy:'g:'+p.id,pct:0,text:''});redraw('store');
+  if(add&&p.flat&&!PROGRAMS.some(q=>q.flat&&have.has(q.id)))toast('Getting '+p.t,'The first program from Flathub brings shared parts of 1 GB or more. The next ones are smaller.');
+  try{await call('helper',add?'install':'remove',p.id)}catch(x){SHOP.busy='';redraw('store');return toast(p.t+(add?' was not added':' was not removed'),x.message)}
+  if(!add)S.icons=S.icons.filter(k=>k!==p.app);
+  // The menu entry can arrive a moment after the program. Look for it rather than wait to be told.
+  for(let i=0;i<20;i++){stocked(await call('programs'));if(!p.app||there(p.app)===add)break;await nap(250)}
+  await recount().catch(()=>{});SHOP.busy='';if(!add||!SHOP.shown(p)){refresh();return toast(p.t+(add?' added':' removed'),add?p.note||'It works in the background.':'You can add it again at any time.')}
+  S.icons=[...S.icons.filter(k=>k!==p.app),p.app];if(!S.fresh.includes(p.app))S.fresh.push(p.app);refresh();toast(p.t+' added','It is on your desktop and in the launcher.','Open',()=>openApp(p.app))};
+SHOP.add=p=>change(p,true);SHOP.drop=p=>change(p,false);
 
 /* ---------- Activity ---------- */
 APPS.activity.draw=(b,w)=>{const own=[...wins.values()].filter(x=>x.id!=='activity'),l=[...own.map(x=>[APPS[x.id].t,x.min,'o:'+x.id]),...native.map(x=>[x.name,x.min,'n:'+x.xid])];

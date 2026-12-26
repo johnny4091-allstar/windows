@@ -5,11 +5,17 @@ node "$HERE/assets.mjs" "$P"
 mkdir -p "$P/usr/share/updraft/shell" "$P/usr/share/fonts/truetype/updraft" "$P/usr/share/doc/updraft-desktop"
 mv "$P/boot/grub-background.png" "$P/usr/share/updraft/grub.png"; rmdir "$P/boot"
 install -m755 "$HERE/shell/updraft-shell" "$P/usr/bin/"
-install -m755 "$HERE/shell/helper" "$HERE/shell/password" "$P/usr/lib/updraft/"
+install -m755 "$HERE/shell/helper" "$HERE/shell/password" "$HERE/shell/wine" "$P/usr/lib/updraft/"
 install -m644 "$HERE/shell/backend.py" "$P/usr/lib/updraft/"
-install -m644 "$HERE/shell/depot.json" "$P/usr/share/updraft/"
-for f in art core cloud apps settings games start; do install -m644 "$ROOT/preview/$f.js" "$P/usr/share/updraft/shell/"; done
+# App Depot: the page shows preview/programs.js, and the installer accepts only what that same list names.
+node "$HERE/programs/allow.js" > "$P/usr/share/updraft/depot.json"
+mkdir -p "$P/usr/share/updraft/menu"; install -m644 "$HERE"/programs/menu/*.desktop "$P/usr/share/updraft/menu/"
+install -m644 "$HERE/programs/flathub.flatpakrepo" "$P/usr/share/updraft/"
+mkdir "$P/usr/share/updraft/shell/logos"; convert "$ROOT/preview/programs.webp" -crop 96x96 +repage -quality 95 "$P/usr/share/updraft/shell/logos/%d.webp"
+for f in art programs core cloud apps settings games extras arcade depot start; do install -m644 "$ROOT/preview/$f.js" "$P/usr/share/updraft/shell/"; done
 install -m644 "$ROOT/preview/style.css" "$HERE"/shell/*.js "$HERE"/shell/*.css "$HERE"/shell/*.html "$P/usr/share/updraft/shell/"
+# The page runs all its scripts together, so check them together: one name used twice would leave an empty desktop.
+(cd "$P/usr/share/updraft/shell" && grep -o 'src="[a-z-]*\.js"' index.html | cut -d'"' -f2 | xargs cat > "$WORK/all.js") && node --check "$WORK/all.js"
 install -m644 "$HERE/fonts/"*.ttf "$P/usr/share/fonts/truetype/updraft/"
 ln -s "../../fonts/truetype/updraft/HankenGrotesk[wght].ttf" "$P/usr/share/updraft/shell/hanken-grotesk.ttf"
 { printf 'Updraft desktop: written for this project.\n\nHanken Grotesk font:\n\n'; cat "$HERE/fonts/OFL.txt"; } > "$P/usr/share/doc/updraft-desktop/copyright"

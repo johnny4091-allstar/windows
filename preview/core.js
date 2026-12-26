@@ -11,7 +11,7 @@ const FS0=[['docs','Documents','folder'],['dl','Downloads','folder'],['pics','Pi
 let D0=()=>({v:2,name:'Updraft',mark:'rise',logo:'',color:'#0b6b68',theme:'',paper:'auto',side:'left',mono:false,fs:structuredClone(FS0),
  line:{cap:40,rtt:60,loss:.1},boost:true,queue:[{id:1,name:'Launch film.mp4',kind:'film',size:1840,done:742},{id:2,name:'Icon sources.zip',kind:'zip',size:84,done:0},{id:3,name:'Ember',kind:'image',size:5.8,done:0}],
  user:'You',pin:'',wifi:{on:true,net:'Harbour',known:['Harbour']},bt:{on:true,dev:['Keyboard']},air:false,saver:false,warm:false,focus:false,vol:60,bright:100,
- h24:false,text:1,contrast:false,calm:false,start:['settings'],off:[],events:[],games:{},view:'grid',sort:'name',
+ h24:false,text:1,contrast:false,calm:false,start:['settings'],off:[],on:[],icons:[],fresh:[],addons:[],apps:{},shape:'',events:[],games:{},view:'grid',sort:'name',
  inst:[],auto:true,pauseTill:0,lic:null,first:Date.now()});
 let S=D0(), saveFailed=false;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));saveFailed=false;return true}catch{if(!saveFailed){saveFailed=true;toast('Storage is full','Recent changes may not be kept. Delete some pictures to make room.')}return false}};
@@ -24,9 +24,14 @@ const logo=(c,k)=>S.logo?`<img src="${esc(S.logo)}" alt="">`:mark(S.mark,c,k);
 const lockup=()=>`<div class="lock">${logo('#fff','#0c1a1c')}<span>${esc(S.name)}</span></div>`;
 const size=m=>m>=1000?(m/1000).toFixed(1)+' GB':m>=1?Math.round(m*10)/10+' MB':m?Math.max(1,Math.round(m*1000))+' KB':'';
 const isDark=()=>{const c=getComputedStyle(root).colorScheme;return c==='dark'||(c!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches)};
-const paperNow=()=>S.paper==='auto'||(S.paper.startsWith('rel:')&&!wallOf(S.paper))||(S.paper.startsWith('img:')&&!picOf(S.paper))?(isDark()?'midnight':'current'):S.paper;
+const paperNow=()=>S.paper==='auto'||(S.paper.startsWith('rel:')&&!wallOf(S.paper))||(S.paper.startsWith('img:')&&!picOf(S.paper))||(S.paper.startsWith('pk:')&&!packOf(S.paper))?(isDark()?'midnight':'current'):S.paper;
 const seg=(k,opts,v)=>`<div class="seg">${opts.map(([t,o])=>`<button data-k="${k}" data-v="${esc(o)}" aria-pressed="${String(o)===String(v)}">${esc(t)}</button>`).join('')}</div>`;
 const APPS={};
+/* The desktop is this page here, and a page of its own on a real computer. */
+let desktopDoc=()=>document;
+let widgets=()=>{};
+let savePicture=(name,data)=>{const n=S.fs.filter(f=>f.kind==='image'&&f.name.startsWith(name)).length+1,id=uid();S.fs.push({id,name:`${name} ${n}`,kind:'image',parent:byId('pics')&&!binned(byId('pics'))?'pics':'home',size:data.length*.75/1e6,data});if(save()){redraw('files');toast('Picture saved',`${name} ${n} is in Pictures.`,'Open',()=>openApp('view',id))}else{S.fs.pop();save()}};
+const copyText=async(t,b,ok='Copied')=>{const d=b.ownerDocument;let done=false;try{await d.defaultView.navigator.clipboard.writeText(t);done=true}catch{const a=d.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0;user-select:text;-webkit-user-select:text';d.body.append(a);a.select();try{done=d.execCommand('copy')}catch{}a.remove()}toast(done?ok:'Copying was blocked',done?'':'Select the text and copy it by hand.')};
 
 /* ---------- device ---------- */
 const batt={level:.82,charging:false,left:0,real:false};
@@ -48,10 +53,10 @@ const put=w=>{const a=area(),full=w.max||phone();
 let topWin=()=>[...wins.values()].filter(w=>!w.min).sort((a,b)=>b.z-a.z)[0];
 let focusWin=w=>{if(topWin()!==w||w.min){w.min=false;w.z=++z;put(w)}markTop()};
 const markTop=()=>{const t=topWin();wins.forEach(w=>w.el.classList.toggle('top',w===t));rail()};
-let shut=id=>{const w=wins.get(id);if(!w)return;w.off?.();w.el.remove();wins.delete(id);markTop();redraw('activity')};
+let shut=id=>{const w=wins.get(id);if(!w)return;w.off?.();w.gone?.();w.el.remove();wins.delete(id);markTop();redraw('activity')};
 const drawWin=w=>{w.off?.();w.off=null;APPS[w.id].draw(w.body,w)};
 let redraw=id=>{const w=wins.get(id);if(!w)return;const m=$('main',w.body)||w.body,y=m.scrollTop;drawWin(w);($('main',w.body)||w.body).scrollTop=y};
-let openApp=(id,arg)=>{hide();if(!APPS[id])return;let w=wins.get(id);const fresh=!w;
+let openApp=(id,arg)=>{hide();if(!APPS[id])return;seen(id);let w=wins.get(id);const fresh=!w;
   if(fresh){const A=APPS[id],a=area(),n=wins.size%5;
     w={id,min:false,max:false,w:Math.min(A.w,a.w-20),h:Math.min(A.h,a.h-10),z:++z};
     w.x=a.x+Math.max(12,Math.min(innerWidth>1100?210:24,a.w-w.w-12))+n*36;w.y=a.y+8+n*28;
@@ -82,26 +87,41 @@ let toast=(title,text='',label,fn)=>{news.unshift({title,text,at:new Date()});ne
 let menu=(x,y,items)=>{const m=$('#ctx');m.innerHTML=items.filter(Boolean).map(([t],i)=>`<button data-i="${i}">${esc(t)}</button>`).join('');m.hidden=false;
   m.style.left=Math.min(x,innerWidth-m.offsetWidth-8)+'px';m.style.top=Math.min(y,innerHeight-m.offsetHeight-8)+'px';
   m.onclick=e=>{const i=e.target.closest('button')?.dataset.i;if(i===undefined)return;m.hidden=true;items.filter(Boolean)[i][1]()};$('button',m)?.focus()};
-document.addEventListener('contextmenu',e=>{if(e.target.closest('input,textarea,.key'))return;e.preventDefault();if(e.target.closest('.win,.sheet,.rail,.pill,.cover'))return;
+document.addEventListener('contextmenu',e=>{if(e.target.closest('input,textarea,.key'))return;e.preventDefault();const own=e.target.closest('#icons [data-app],.apps [data-app]');if(own)return iconMenu(own.dataset.app,e.clientX,e.clientY);if(e.target.closest('.win,.sheet,.rail,.pill,.cover'))return;
   menu(e.clientX,e.clientY,[['New note',()=>{openApp('notes');$('[data-add]',wins.get('notes').body).click()}],['Change wallpaper',()=>openApp('settings','personal')],['Change name and logo',()=>openApp('identity')],['Check for updates',()=>{openApp('settings','updates');checkUpdates(true)}],['Open Files',()=>openApp('files')],['Lock',lock]])});
 
 /* ---------- shell ---------- */
 const PIN=['files','settings','store','games','lift','notes','calendar'];
-let usable=k=>APPS[k]&&!S.off.includes(k)&&(k!=='desk'||cloud.owner);
+let usable=k=>APPS[k]&&!S.off.includes(k)&&(!APPS[k].add||S.on.includes(k))&&(k!=='desk'||cloud.owner);
+/* Every app added later goes through extra(): it starts out of sight, in App Depot, until someone adds it. */
+const MORE=[];
+const extraApp=(k,art,a)=>{ART[k]=art;APPS[k]={...a,add:true};MORE.push(k);ORDER.push(k)};
 const ORDER=['files','settings','games','store','lift','notes','view','music','sketch','calendar','clock','calc','term','identity','activity','desk','drift','tide','ridge'];
 let appList=()=>ORDER.filter(k=>usable(k)&&!APPS[k].hid);
 let rail=()=>{const l=[...PIN.filter(usable),...[...wins.keys()].filter(k=>!PIN.includes(k))];
   $('#rail').innerHTML=`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+l.map(k=>`<button class="app ${wins.has(k)?'on':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${k}" aria-label="${APPS[k].t}" title="${APPS[k].t}">${ic(k)}</button>`).join('')};
 $('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go')return $('#launch').hidden?launch():hide();const k=t.dataset.app,w=wins.get(k);hide();if(w&&!w.min&&topWin()===w){w.min=true;put(w);markTop()}else if(w)focusWin(w);else openApp(k)};
-let icons=()=>{const l=phone()?appList():['files','games','settings','store','music','sketch','calendar','clock','desk','bin'].filter(k=>k==='bin'||usable(k));
-  $('#icons').innerHTML=l.map(k=>`<button data-app="${k}">${ic(k)}${k==='bin'?'Bin':APPS[k].t}</button>`).join('')};
+const DESKTOP=['files','games','settings','store','music','sketch','calendar','clock','desk','bin'];
+/* Icons someone added themselves come after the ones Updraft starts with. */
+let onDesktop=()=>{const l=(phone()?appList():DESKTOP).filter(k=>k==='bin'||usable(k));return[...l,...S.icons.filter(k=>usable(k)&&!l.includes(k))]};
+let icons=()=>{$('#icons').innerHTML=onDesktop().map(k=>`<button data-app="${k}" class="${S.fresh.includes(k)?'fresh':''}">${ic(k)}<span>${k==='bin'?'Bin':APPS[k].t}</span></button>`).join('')};
 $('#icons').onclick=e=>{const k=e.target.closest('button')?.dataset.app;if(!k)return;if(k==='bin'){APPS.files.go('bin');openApp('files',1)}else openApp(k)};
+/* Adding and removing: the app shows on the desktop and in the launcher at once, with a dot until it is first opened. */
+let refresh=()=>{save();look();['store','settings','games'].forEach(k=>redraw(k))};
+let addApp=k=>{S.off=S.off.filter(x=>x!==k);if(APPS[k].add&&!S.on.includes(k))S.on.push(k);if(APPS[k].hid){refresh();return toast(APPS[k].t+' added',APPS[k].note||'It works in the background.')}
+  S.icons=[...S.icons.filter(x=>x!==k),k];S.fresh=[...S.fresh.filter(x=>x!==k),k];refresh();toast(APPS[k].t+' added','It is on your desktop and in the launcher.','Open',()=>openApp(k))};
+let dropApp=k=>{shut(k);if(APPS[k].add)S.on=S.on.filter(x=>x!==k);else if(!S.off.includes(k))S.off.push(k);['icons','fresh','start'].forEach(l=>{S[l]=S[l].filter(x=>x!==k)});refresh();toast(APPS[k].t+' removed',APPS[k].add&&!k.startsWith('p:')?'What you saved in it is kept in case you add it again.':'You can add it again at any time.')};
+const seen=k=>{if(S.fresh.includes(k)){S.fresh=S.fresh.filter(x=>x!==k);save();icons()}};
+let iconMenu=(k,x,y)=>{const mine=S.icons.includes(k),fixed=DESKTOP.includes(k)||k==='bin';if(k==='bin')return;
+  menu(x,y,[['Open',()=>openApp(k)],!phone()&&!fixed&&(mine?['Remove from desktop',()=>{S.icons=S.icons.filter(i=>i!==k);save();icons()}]:['Add to desktop',()=>{S.icons.push(k);save();icons()}]),!CORE.includes(k)&&['Remove app',()=>{hide();dropApp(k)}]])};
 let hide=()=>{$('#launch').hidden=$('#quick').hidden=$('#ctx').hidden=true};
 const openFile=f=>f.kind==='folder'?(APPS.files.go(f.id),openApp('files',1)):f.kind==='doc'?openApp('notes',f.id):f.kind==='image'?openApp('view',f.id):f.kind==='audio'?openApp('music',+f.data||0):toast(f.name,'There is no player for this sample file. You can still send it with Lift.');
+/* Newly added apps come first, under a heading of their own, until they are opened. */
+const appGrid=(list,pic,q)=>{const b=([k,t])=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${pic(k)}<span>${esc(t)}</span></button>`,n=q?[]:list.filter(x=>S.fresh.includes(x[0])).slice(0,8),r=list.filter(x=>!n.includes(x));return n.length?`<h4>New</h4>${n.map(b).join('')}<h4>All apps</h4>${r.map(b).join('')}`:r.map(b).join('')};
 let launch=()=>{hide();const l=$('#launch');l.hidden=false;
   l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings"><div class="apps"></div><div class="recent"></div><div class="row" style="margin-top:14px"><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
-  const fill=()=>{const q=$('#seek').value.trim().toLowerCase(),apps=appList().filter(k=>APPS[k].t.toLowerCase().includes(q)),fs=S.fs.filter(f=>!binned(f)&&(q?f.name.toLowerCase().includes(q):f.kind==='doc')).slice(0,q?5:3),st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(q)).slice(0,4):[];
-    $('.apps',l).innerHTML=apps.map(k=>`<button data-app="${k}">${ic(k)}${APPS[k].t}</button>`).join('');
+  const fill=()=>{const q=$('#seek').value.trim().toLowerCase(),apps=appList().filter(k=>APPS[k].t.toLowerCase().includes(q)||q&&(APPS[k].d||'').toLowerCase().includes(q)),fs=S.fs.filter(f=>!binned(f)&&(q?f.name.toLowerCase().includes(q):f.kind==='doc')).slice(0,q?5:3),st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(q)).slice(0,4):[];
+    $('.apps',l).innerHTML=appGrid(apps.map(k=>[k,APPS[k].t]),ic,q);
     $('.recent',l).innerHTML=st.map(([i,t])=>`<button data-s="${i}">${ic('settings')}<span>${t} settings</span></button>`).join('')+fs.map(f=>`<button data-f="${f.id}">${icon(f)}<span>${esc(f.name)}</span></button>`).join('')||(apps.length?'':'<p class="soft">Nothing found.</p>')};
   fill();$('#seek').oninput=fill;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click()};if(!phone())$('#seek').focus()};
 $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.app)openApp(d.app);if(d.s)openApp('settings',d.s);if(d.f){hide();openFile(byId(d.f))}if(d.p){hide();({lock,boot,off:powerOff})[d.p]()}};
@@ -130,5 +150,5 @@ let powerOff=()=>{[...wins.keys()].forEach(shut);cover(`<button class="cover" id
 let effects=()=>{$('#dim').style.opacity=(100-S.bright+(S.saver?14:0))/110;$('#warm').style.opacity=S.warm?.28:0;document.body.classList.toggle('calm',S.calm||S.saver);root.classList.toggle('contrast',S.contrast);root.style.setProperty('--zoom',S.text)};
 let shown='';
 let look=()=>{root.style.setProperty('--a',hex(S.color));if(S.theme){if(!mine)host=themed();mine=true;if(themed()!==S.theme)root.dataset.theme=S.theme}else if(mine){mine=false;if(host)root.dataset.theme=host;else delete root.dataset.theme}
-  document.body.classList.toggle('mono',S.mono);document.body.classList.toggle('phone',phone());document.body.classList.toggle('bottom',S.side==='bottom'||phone());
-  const p=paperNow();if(p!==shown){$('#paper').innerHTML=scene(p);shown=p}icons();rail();effects()};
+  document.body.classList.toggle('mono',S.mono);document.body.dataset.shape=S.shape;document.body.classList.toggle('phone',phone());document.body.classList.toggle('bottom',S.side==='bottom'||phone());
+  const p=paperNow();if(p!==shown){$('#paper').innerHTML=scene(p);shown=p}icons();rail();effects();widgets()};
