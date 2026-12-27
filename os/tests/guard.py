@@ -117,6 +117,14 @@ VPNS = [{"uuid": WG, "name": "My tunnel", "type": "wireguard", "server": "203.0.
 world = {"active": [wifi(HOMENET, "Harbour", True)], "saved": [wifi(HOMENET, "Harbour", True)] + VPNS, "online": "full"}
 
 
+def settled(desk, place):
+    """The firewall looks at the networks by itself. On a busy computer that takes a moment longer."""
+    end = time.time() + 10
+    while (s := desk.ask("state"))["place"] != place and time.time() < end:
+        time.sleep(.1)
+    return s
+
+
 def networks(**new):
     now = json.loads(nm.read_text()) if nm.exists() else world
     now.update(new)
@@ -358,8 +366,7 @@ def places():
     same("sharing in a public place", phones(), ("no", "no", "no"))
     asked = d.ask("state")["asks"]
     networks(active=[{**wifi("77-own", "Upario own Wi-Fi", True), "mode": "ap"}])
-    time.sleep(.5)
-    s = d.ask("state")
+    s = settled(d, "none")
     same("its own Wi-Fi is no place and no question", (s["place"], s["asks"] == asked, phones()[:2], knock(3000), knock(53, proto="udp")), ("none", True, ("in", "in"), "no", "in"))
     d.ask("set", "share", False)
     same("sharing switched off", (phones(), knock(53, proto="udp")), (("no", "no", "no"), "no"))
@@ -445,7 +452,7 @@ def people():
     same("still closed after a crash, and apps still work", (knock(3001), knock(3000), got(go())), ("no", "in", "yes"))
     start()
     d = Desktop()
-    s = d.ask("state")
+    s = settled(d, "home")
     same("remembers", ({a["name"]: a["may"] for a in s["apps"]}.get("Fourth"), [x["p"] for x in s["doors"]], s["place"], got(go("Paint-1.2.AppImage"))), ("none", [3000], "home", "no"))
     same("off", (d.ask("set", "on", False)["on"], knock(3001), got(go("Paint-1.2.AppImage"))), (False, "in", "yes"))
     d.ask("set", "on", True)

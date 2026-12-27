@@ -53,6 +53,16 @@ same("German with letters", [x[-1] for x in L("de_DE", "every")], ["firefox-esr-
 same("Brazilian before Portuguese", L("pt_BR")[0], ["firefox-esr-l10n-pt-br", "firefox-esr-l10n-pt"])
 same("letters for Japanese", "fonts-noto-cjk" in L("ja_JP"), True)
 
+# ---------- the ring ----------
+import contextlib, io, time
+out = io.StringIO()
+with contextlib.redirect_stdout(out):
+    with i.Creep("start", 0, 89):
+        time.sleep(2.3)
+    time.sleep(1.2)
+pct = [json.loads(l)["pct"] for l in out.getvalue().splitlines()]
+same("the ring moves on by itself, never back, and rests afterwards", [bool(pct), pct == sorted(pct), 85 <= min(pct or [0]) and max(pct or [0]) < 90, len(pct) <= 3], [True, True, True, True])
+
 # ---------- links in the new system ----------
 new = T / "new"
 (new / "run/x").mkdir(parents=True), (new / "etc").mkdir()

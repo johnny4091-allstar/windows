@@ -5,8 +5,9 @@
   installer hand           lets the person divide the disk in Calamares (next to Windows, or by hand), and does the rest itself
   installer answers ROOT   what "hand" does once the new system is copied; Calamares calls this
 
-The answers of the setup arrive as JSON on standard input. Progress leaves as JSON lines: {"pct", "at", "text"}, then {"done"} or {"error"}."""
-import ctypes, json, os, re, shutil, subprocess, sys, time
+The answers of the setup arrive as JSON on standard input. Progress leaves as JSON lines: {"pct", "at", "text"}, then {"done"} or {"error"}.
+After that, the line "restart" starts the computer anew."""
+import ctypes, json, math, os, re, shutil, subprocess, sys, threading, time
 
 LIVE, LOG = "/run/live/medium", "/var/log/upario-setup.log"
 IMAGE = os.environ.get("UPDRAFT_IMAGE", LIVE + "/live/filesystem.squashfs")
@@ -375,13 +376,13 @@ def programs(root, p, user):
 def tidy(root):
     """The parts that only the drive needs. Taking them out makes the start-up file anew, and that takes most of this step."""
     before = time.time()
-    if not apt(root, "remove", "--purge", "live-boot", "live-boot-initramfs-tools", "live-config", "live-config-systemd", "calamares", at="start", lo=0, hi=60):
-        raise Stop("The new system could not be tidied up.")
-    boot = inside(root, "/boot")
-    made = [f for f in os.listdir(boot) if f.startswith("initrd.img-")]
-    step("start", 60)
-    if not made or any(os.path.getmtime(f"{boot}/{f}") < before for f in made):
-        run("update-initramfs", "-u", "-k", "all", root=root)
+    with Creep("start", 0, 89):
+        if not apt(root, "remove", "--purge", "live-boot", "live-boot-initramfs-tools", "live-config", "live-config-systemd", "calamares"):
+            raise Stop("The new system could not be tidied up.")
+        boot = inside(root, "/boot")
+        made = [f for f in os.listdir(boot) if f.startswith("initrd.img-")]
+        if not made or any(os.path.getmtime(f"{boot}/{f}") < before for f in made):
+            run("update-initramfs", "-u", "-k", "all", root=root)
 
 
 def starter(root, disk, efi):
@@ -406,6 +407,24 @@ def step(name, part=0):
     if now != last[0]:
         last[0] = now
         say(**now)
+
+
+class Creep:
+    """Some work does not say how far it is. The ring moves on meanwhile, slower and slower, so that nobody thinks the computer hangs."""
+    def __init__(self, name, lo, hi):
+        self.stop, start = threading.Event(), time.time()
+
+        def go():
+            while not self.stop.wait(1):
+                step(name, lo + (hi - lo) * (1 - math.exp((start - time.time()) / 45)))
+        self.thread = threading.Thread(target=go, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join()
 
 
 def whole(p):
@@ -438,6 +457,7 @@ def whole(p):
         os.chmod(ROOT + LOG, 0o600)
     finally:
         undo(ROOT)
+    ctypes.CDLL(None).mlockall(3)  # stays in memory, see restart()
     say(pct=100, done=True, user=user, later=not got)
 
 
@@ -482,6 +502,7 @@ sequence:
         if not os.path.exists(NOTE + ".done"):
             return say(back=True)
         user = open(NOTE + ".done").read()
+        ctypes.CDLL(None).mlockall(3)
         say(pct=100, done=True, user=user.split(" ")[0], later=user.endswith("later"))
     finally:
         os.remove(NOTE)
@@ -500,6 +521,13 @@ def after(root):
     write(NOTE + ".done", user + ("" if got else " later"), 0o600)
 
 
+def restart():
+    """People take the stick out first, as they should. Then nothing can be loaded from it any more, and an ordinary restart gets stuck.
+    So this program, which is in memory already, tells Linux itself. The new system's disk was let go of before."""
+    os.sync()
+    ctypes.CDLL(None).reboot(0x01234567)
+
+
 def main():
     if os.geteuid() or not (os.path.isdir(LIVE) or os.environ.get("UPDRAFT_SETUP_TEST") == "1"):
         sys.exit("This works only from the Upario drive, and is started by its setup.")
@@ -512,7 +540,9 @@ def main():
             open(LOG, "a").close()
             os.chmod(LOG, 0o644)
             log(f"--- setup of Upario, {sys.argv[1]}")
-            {"whole": whole, "hand": hand}[sys.argv[1]](plan(sys.stdin.read()))
+            {"whole": whole, "hand": hand}[sys.argv[1]](plan(sys.stdin.readline()))
+            if sys.stdin.readline().strip() == "restart":
+                restart()
         else:
             sys.exit("Unknown action.")
     except Stop as e:

@@ -123,6 +123,10 @@ const one=await photo(['#ffb057','#2f7dff']),two=await photo(['#c9b6ff','#5a4fcf
  const e={...process.env,UPDRAFT_LIB:SHELL,PYTHONDONTWRITEBYTECODE:'1'};delete e.UPDRAFT_SHARE_AT;
  const got=spawnSync('python3',['-W','ignore','-c',py],{input:JSON.stringify(net),env:e,encoding:'utf8'});ok(JSON.parse(got.stdout||'[]').filter(x=>!x.includes(':')).join()==='10.42.0.1,192.168.7.20','its own addresses: '+got.stdout+got.stderr.slice(-300))}
 {await pc.do('switch','on',false);await nap(1500);ok(await ask('GET','/').then(()=>false,()=>true),'switched off, nobody answers');const s=await pc.do('switch','on',true);ok(s.on,'and on again');ok((await ask('GET','/')).code===200,'answers again')}
+/* the page on the computer follows the firewall: whoever says "At home" there has nothing more to do here */
+{const p=await b.newPage(),errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto('file://'+join(SHELL,'../../preview/index.html'));await p.waitForFunction(()=>typeof SHARE==='object'&&typeof GUARD==='object');
+ const says=()=>p.evaluate(()=>wins.get('share').body.innerText);await p.evaluate(()=>{SHARE.place=()=>GUARD.d.place;GUARD.d.place='pub';openApp('share')});await nap(300);ok((await says()).includes('Phones cannot reach you here'),'in a public place no phone gets here');
+ await p.evaluate(()=>{GUARD.d.place='home';GUARD.changed()});await nap(900);ok(!(await says()).includes('cannot reach'),'at home it goes on by itself');ok(!errs.length,'no errors on the desktop: '+errs);await p.close()}
 ok(!i.errs.length&&!a.errs.length,'no errors on the page: '+[...i.errs,...a.errs]);
 await b.close();await pc.end();ok(!existsSync(join(home,'.cache/updraft/arriving')),'nothing half is left behind');rmSync(T,{recursive:true});
 console.log(`${n} checks, ${wrong} wrong`);process.exit(wrong?1:0);

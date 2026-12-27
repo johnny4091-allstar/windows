@@ -74,8 +74,8 @@ class Setup(shell.Shell):
         say = lambda m: GLib.idle_add(lambda: self.tell(ev="setup", m=m) and False)
         show = lambda on: GLib.idle_add(lambda: (self.overlay.show_all(), self.overlay.fullscreen(), self.overlay.present()) and False if on else self.overlay.hide())
         try:
-            p.stdin.write(plan)
-            p.stdin.close()
+            p.stdin.write(plan + "\n")
+            p.stdin.flush()
             if how == "hand":
                 show(False)  # the window that divides the disk needs the screen
             for line in p.stdout:
@@ -84,7 +84,11 @@ class Setup(shell.Shell):
                 except ValueError:
                     continue
                 end = end or any(k in m for k in ("done", "back", "error"))
+                if how == "hand" and "done" in m:
+                    show(True)
                 say(m)
+                if "back" in m:
+                    p.stdin.close()  # only after "done" there is something left to say: restart
         except OSError:
             pass
         p.wait()
@@ -92,6 +96,14 @@ class Setup(shell.Shell):
             show(True)
         if not end:
             say({"error": "The installation stopped before it was ready."})
+
+
+def restart(s):
+    try:
+        s.job.stdin.write("restart\n")
+        s.job.stdin.flush()
+    except (AttributeError, OSError, ValueError):
+        backend.power("reboot")
 
 
 def start():
@@ -150,7 +162,7 @@ def log():
 # Only what the questions need.
 plain = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in ("network", "wifi_scan", "wifi_join", "wifi_power", "licence", "activate", "begin_trial")}
 shell.ASYNC = {**plain, "start": lambda s: start(), "disks": lambda s: disks(), "days": lambda s: days(), "keys": lambda s, *a: keys(*a), "clock": lambda s, tz: backend.set_zone(tz),
-               "look": lambda s, dark: backend.theme(dark), "log": lambda s: log(), "power": lambda s, what: backend.power("reboot"), "board": lambda s, on: s.keyboard(on, on)}
+               "look": lambda s, dark: backend.theme(dark), "log": lambda s: log(), "power": lambda s, what: restart(s), "board": lambda s, on: s.keyboard(on, on)}
 shell.MAIN = {"install": lambda s, plan, how: s.install(plan, how), "leave": lambda s: s.leave()}
 
 if __name__ == "__main__":

@@ -43,19 +43,19 @@ fun draw(e) {
 }
 
 aim = 0; now = 0; ticks = 0; last = 0; if (down) now = 1;
-draw(now);
+draw(now); if (down) word.SetOpacity(1);
 fun on_progress(time, progress) {
   # On the very first start nobody knows how long this computer takes, and Plymouth counts on a minute. Half of that is closer.
   if (progress * 60 < time * 1.02) { progress = time / 30; if (progress > 0.9) progress = 0.9; }
   if (progress > aim) aim = progress; if (aim > 1) aim = 1;
 }
 # The system says what it has started. Right before the sign-in screen, the sun goes up to where the wallpaper has it.
-fun on_status(text) { if (text == "systemd-user-sessions.service" || text == "lightdm.service") last = 1; }
+fun on_status(text) { if (text == "systemd-logind.service" || text == "NetworkManager.service" || text == "systemd-user-sessions.service") last = 1; }
 # Called 50 times a second. The picture changes in a hundred small steps, so it costs a slow computer little.
 fun on_refresh() {
   ticks++;
-  if (ticks <= 36) word.SetOpacity(ticks / 36);
-  if (down) now = 1 - ticks / 200; else if (last) now += (1.02 - now) * 0.06; else now += (aim - now) * 0.04;
+  if (ticks <= 36 && !down) word.SetOpacity(ticks / 36);
+  if (down) now = 1 - ticks / 150; else if (last) now += (1.02 - now) * 0.08; else now += (aim - now) * 0.04;
   if (now < 0) now = 0; if (now > 1) now = 1;
   if (last && !down && now > 0.88) { if (now < 0.98) word.SetOpacity((0.98 - now) * 10); else word.SetOpacity(0); }
   e = now * now * (3 - 2 * now);

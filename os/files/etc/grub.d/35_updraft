@@ -1,8 +1,15 @@
 #!/bin/sh
-# Shows the start menu for five seconds when 30_os-prober has just found another system, such as Windows.
-set -e
-made=$(readlink "/proc/$$/fd/1" || true)
-[ -f "$made" ] && grep -q "osprober-" "$made" || exit 0
+# Two finishing touches to the start menu that is just being written. Without them it works as well.
+made=$(readlink "/proc/$$/fd/1")
+[ -f "$made" ] || exit 0
+# The picture stays clean: no "Loading Linux" on it. "true" is as long as "echo", so nothing else in the file moves.
+if new=$(mktemp); then
+  sed "s/^\\([[:space:]]*\\)echo\\([[:space:]]*'Loading \\)/\\1true\\2/" "$made" > "$new"
+  [ "$(stat -c %s "$new")" != "$(stat -c %s "$made")" ] || dd if="$new" of="$made" conv=notrunc status=none
+  rm "$new"
+fi
+# The menu shows for five seconds when 30_os-prober has found another system, such as Windows.
+grep -q "osprober-" "$made" || exit 0
 cat <<E
 set timeout_style=menu
 set timeout=5

@@ -61,6 +61,8 @@ APPS.share={t:'Share',w:720,h:680,d:'Files and text between this computer and ph
  b.onchange=e=>{const i=e.target.dataset.always;if(i)run('change',i,'always',e.target.checked)};b.onkeydown=e=>{if(e.key==='Enter'&&e.target.id==='shname')press('let',b)}}};
 X.draw=()=>redraw('share');
 X.changed=()=>{ask();const w=wins.get('share');if(w){if(w.shh!==still(page()))X.draw();else nums(w.body)}};
+/* The firewall decides whether phones can get here, so its answers change this page too. */
+{const c=GUARD.changed;GUARD.changed=()=>{c();X.changed()}}
 const run=async(op,...a)=>{X.bad='';try{const r=await X.do(op,...a);if(r&&r.phones)X.d=r;X.changed();return r??true}catch(e){if(wins.get('share'))X.bad=e.message;else toast('That did not work',e.message);X.changed();return null}};
 X.run=run;
 const press=(a,b)=>{const i=a.indexOf(':'),k=i<0?a:a.slice(0,i),x=i<0?'':a.slice(i+1);({

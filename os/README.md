@@ -154,7 +154,7 @@ Programs from Debian get security fixes by themselves. Programs from Flathub upd
 
 ## The start-up screen
 
-The sun rises as far as the computer has started, and ends as the wallpaper of the sign-in screen. `assets.mjs` draws the layers, and `files/usr/share/plymouth/themes/updraft/updraft.script` moves them. A locked disk asks for its password on it.
+The sun rises as far as the computer has started, and ends as the wallpaper of the sign-in screen. `assets.mjs` draws the layers, and `files/usr/share/plymouth/themes/updraft/updraft.script` moves them. A locked disk asks for its password on it. The sign-in takes over the same screen (`minimum-vt` in `files/etc/lightdm`), and `shell/backdrop` puts the wallpaper there first, so the picture stays.
 
 The start menu stays hidden, unless there is another system such as Windows. Holding Shift, or pressing Esc, while the computer starts brings it up. The logo of the computer's maker comes first and cannot be replaced by software.
 
