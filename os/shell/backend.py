@@ -411,21 +411,57 @@ def saved_licence():
         return None
 
 
-def holds(l):
-    """Is this signed licence for this computer? Works without the internet."""
+def signed_answer(t):
+    """What the licence service said, or None when it was not the service that said it. Works without the internet."""
     try:
-        s, t = json.loads(read(CONF / "lock.json")), l["ticket"]
-        if not verified(channel()["key"], s["sig"], s["body"].encode()) or not verified(json.loads(s["body"])["key"], t["sig"], t["body"].encode()):
-            return "check"
-        said, c = json.loads(t["body"]), computer()
+        s = json.loads(read(CONF / "lock.json"))
+        if verified(channel()["key"], s["sig"], s["body"].encode()) and verified(json.loads(s["body"])["key"], t["sig"], t["body"].encode()):
+            return json.loads(t["body"])
     except (ValueError, KeyError, TypeError):
+        pass
+    return None
+
+
+def for_this(said, salt):
+    c = computer()
+    if not c:  # not worked out yet, which is no reason to take anything away
+        return True
+    was, here = said["parts"], marks(c, salt)
+    return sum(bool(a) and a == b for a, b in zip(was, here)) >= max(1, sum(map(bool, was)) - 1)
+
+
+def holds(l):
+    """Is this signed licence for this computer?"""
+    said = signed_answer(l["ticket"])
+    if not said or said.get("state") != "ok" or said.get("id") != l["id"]:
         return "check"
-    if said.get("state") != "ok" or said.get("id") != l["id"]:
-        return "check"
-    if not c:  # not worked out yet, which is no reason to take a licence away
-        return ""
-    was, here = said["parts"], marks(c, l["id"])
-    return "" if sum(bool(a) and a == b for a, b in zip(was, here)) >= max(1, sum(map(bool, was)) - 1) else "other"
+    return "" if for_this(said, l["id"]) else "other"
+
+
+# ---------- the free trial: one for each computer, also after Upario is installed again ----------
+def trial():
+    """The trial that the licence service wrote down for this computer, or None when it has not been asked yet."""
+    import calendar
+    try:
+        said = signed_answer(json.loads(read(CONF / "trial.json") or "null"))
+        if not said or said.get("state") != "trial" or not for_this(said, "trial"):
+            return None
+        start, ends, at = (calendar.timegm(time.strptime(said[k], "%Y-%m-%dT%H:%M:%SZ")) for k in ("start", "ends", "at"))
+    except (ValueError, KeyError, TypeError):
+        return None
+    return {"start": start * 1000, "ends": ends * 1000, "at": at * 1000}  # a clock that was turned back is not believed
+
+
+def begin_trial(since=None):
+    """Asks for this computer's trial. One that began before trials were written down says when."""
+    service = lock_service()
+    if service:
+        said, ticket = ask_lock(service, "trial", "trial", **({"since": int(since)} if since else {}))
+        if said["state"] == "trial":
+            put_away("trial.json", json.dumps(ticket))
+        elif said["state"] == "busy":
+            raise Problem("The licence service is busy. Try again in a moment.")
+    return licence()
 
 
 def licence():
@@ -434,7 +470,7 @@ def licence():
         l["status"] = holds(l) or "active"
     if l:
         l["locked"] = bool(l.pop("ticket", None))
-    return {"ready": bool(channel().get("url")), "lic": l, "live": LIVE, "pc": {"code": c["code"], "has": [bool(p) for p in c["parts"]]} if c else None}
+    return {"ready": bool(channel().get("url")), "lic": l, "live": LIVE, "trial": trial(), "pc": {"code": c["code"], "has": [bool(p) for p in c["parts"]]} if c else None}
 
 
 def model_name():
@@ -457,7 +493,7 @@ def activate(key):
     return licence()
 
 
-def recheck():
+def recheck(since=None):
     """Called now and then. Being offline never turns a licence off; only a signed answer does."""
     l = saved_licence()
     if l:
@@ -472,6 +508,8 @@ def recheck():
             elif said["state"] != "busy":
                 l["status"], l["name"] = "off" if said["state"] == "unknown" else said["state"], said.get("name", "")
         put_away("licence.json", json.dumps(l))
+    if since and (not l or l["status"] != "active"):
+        return begin_trial(since)
     return licence()
 
 

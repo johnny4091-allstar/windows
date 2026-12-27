@@ -56,7 +56,8 @@ const system=async what=>{if(UP.run)return;Object.assign(UP,{run:what,pct:0,text
   catch(e){UP.msg=e.message;UP.bad=true}finally{UP.run='';changed()}};
 checkUpdates=()=>system('check');
 version=()=>INFO.version;gate=()=>{};offer=()=>{};
-trialLeft=()=>keysOn()?Math.max(0,Math.ceil(S.first/864e5+(+cloud.store.trial||0)-Date.now()/864e5)):Infinity;
+/* The licence service writes down one trial for each computer. Until it was reached for the first time, the days count from the first start. */
+trialLeft=()=>{const t=LICENCE.trial;return !keysOn()?Infinity:Math.max(0,Math.ceil(t?(t.ends-Math.max(Date.now(),t.at))/864e5:S.first/864e5+(+cloud.store.trial||0)-Date.now()/864e5))};
 {const link=shopLink;shopLink=()=>cloud.store.url?link():''}
 findKey=async()=>null;watchKey=()=>{};
 activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 characters. That one has ${k.length}.`;if(!goodKey(k))return'That key has a typing mistake somewhere. Check each group and try again.';
@@ -68,7 +69,7 @@ const begin=async()=>{cloud.mode='live';cloud.owner=false;
   S.start.filter(usable).forEach(k=>openApp(k));if(S.kbd)call('set_keyboard',S.kbd);
   if(!S.met){S.met=true;save();toast(INFO.live?'Welcome to Upario':'Upario is ready',INFO.live?'Look around freely. Your disk is not touched unless you choose Install.':'Press the Windows key to open the launcher.',INFO.live?'Install':'',INFO.live?()=>openApp('setup'):undefined)}
   if(S.moved){delete S.moved;save();toast('The taskbar is at the bottom now','Settings can put it back at the left edge.','Settings',()=>openApp('settings','personal'))}
-  const news2=async()=>{if(!INFO.ready||!INFO.online||INFO.live)return;try{await channel();const had=licensed();LICENCE.take(await call('recheck'));changed();if(had&&!licensed())toast('Your licence key stopped working here','Settings says why.','See',()=>openApp('settings','licence'));const r=latest();if(r&&S.told!==r.version){S.told=r.version;save();toast(`Upario ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'))}}catch{}};
+  const news2=async()=>{if(!INFO.ready||!INFO.online||INFO.live)return;try{await channel();const had=licensed();await call('recheck',keysOn()?S.first:0).then(LICENCE.take,()=>{});changed();if(had&&!licensed())toast('Your licence key stopped working here','Settings says why.','See',()=>openApp('settings','licence'));const r=latest();if(r&&S.told!==r.version){S.told=r.version;save();toast(`Upario ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'))}}catch{}};
   setTimeout(news2,20000);setInterval(news2,6*36e5)};
 
 /* ---------- App Depot: real programs, installed and removed by /usr/lib/updraft/helper ---------- */

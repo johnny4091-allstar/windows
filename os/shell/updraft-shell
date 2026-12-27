@@ -511,7 +511,7 @@ MAIN = {
 }
 ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
-    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "recheck", "deactivate", "power")}
+    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in ("parts", "choose", "sound", "printers", "printer_add", "printer_drop", "printer_test", "forget_fingers")})
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(protect, n)) for n in ("guard", "vpn_file", "vpn_type", "vpn_code", "vpn_drop")})
 ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,

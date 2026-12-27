@@ -21,5 +21,5 @@ P.look=async on=>{clearInterval(eye);eye=0;if(!on){if(P.form?.live)P.form.live=f
 }
 LICENCE.pc=null;LICENCE.needed=keysOn;LICENCE.over='This computer and your files keep working, and so do security fixes. A key brings back new versions of Upario.';
 LICENCE.locked=()=>!!S.lic?.locked;
-LICENCE.take=r=>{S.lic=r.lic;LICENCE.pc=r.pc;save()};
+LICENCE.take=r=>{S.lic=r.lic;LICENCE.pc=r.pc;LICENCE.trial=r.trial;save()};
 LICENCE.free=async()=>LICENCE.take(await call('deactivate'));
