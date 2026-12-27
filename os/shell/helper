@@ -179,6 +179,7 @@ def fetch_parts(start=0):
         apt("update", start=start, end=start + 10)
         apt("install", "--no-install-recommends", "--no-remove", *sorted(set(want) - have), start=start + 10, text="Installing")
     subprocess.run(["systemctl", "disable", "--now", "updraft-parts.timer"], capture_output=True, env=ENV)
+    subprocess.run(["systemctl", "start", "--no-block", "updraft-guard.service"], capture_output=True, env=ENV)  # if it was still missing something
 
 
 def nvidia():

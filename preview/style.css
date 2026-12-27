@@ -150,8 +150,8 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 18px}dt{color:va
 .set main{overflow:auto;padding:20px;display:grid;gap:18px;align-content:start}.set h3{font-size:24px}
 @container(max-width:520px){.set{grid-template-columns:1fr;grid-template-rows:auto 1fr}.set nav{display:flex;overflow-x:auto}.set nav button{flex:none}.set main{padding:16px}}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,190px),1fr));gap:10px}
-.cards button{display:grid;grid-template-columns:26px 1fr;gap:2px 11px;padding:14px;border-radius:12px;background:var(--sunk);text-align:start;align-items:center}
-.cards button:hover{background:var(--line)}.cards svg{width:22px;height:22px;grid-row:span 2;color:var(--at)}.cards b{font-size:16px}.cards small{font-size:14px;color:var(--soft)}
+.cards button,.gdcard{display:grid;grid-template-columns:26px 1fr;gap:2px 11px;padding:14px;border-radius:12px;background:var(--sunk);text-align:start;align-items:center}
+.cards button:hover,.gdcard:hover{background:var(--line)}.cards svg{width:22px;height:22px;grid-row:span 2;color:var(--at)}.cards b{font-size:16px}.cards small{font-size:14px;color:var(--soft)}
 .opt{display:grid;grid-template-columns:1fr auto;gap:2px 16px;align-items:center;padding:11px 0;border-top:1px solid var(--line)}.opt:first-child{border:0}
 .opt b{font-weight:600}.opt p{color:var(--soft);font-size:14px;grid-column:1}.opt>:nth-child(2):not(p){grid-row:1/span 2;grid-column:2}
 .group{display:grid}
@@ -325,3 +325,22 @@ input[type=color]{width:100%;height:44px;padding:4px;border:1.5px solid var(--li
 .pill .hwi.live{color:light-dark(#c4300f,#ff8a66)}
 /* Folded into a tablet, everything is easier to hit with a finger. */
 .tablet .set nav button{min-height:46px}.tablet .win>header{height:56px}.tablet .win>header button{width:46px;height:46px}.tablet .rail .app svg{transform:scale(1.08)}
+/* Protection: firewall, VPN and the locked key */
+.gdpic{position:relative;background:var(--sunk);border-radius:14px}.gdpic svg{display:block;width:100%;height:auto}.gdpic span{position:absolute;bottom:9px;transform:translateX(-50%);font-weight:600;font-size:14px;white-space:nowrap}.gdpic:has(span){padding-bottom:26px}
+.gdflow{animation:gdf 1s linear infinite}.gdflow.fast{animation-duration:.6s}@keyframes gdf{to{stroke-dashoffset:-26}}.calm .gdflow{animation:none}
+.gdok{font-style:normal;color:light-dark(#11734a,#5fd3a0);display:inline-flex;align-items:center;min-height:32px}.gdok svg{width:19px;height:19px;stroke-width:2.200}
+.gdno{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:center;background:light-dark(#ffe4da,#47200f);border-radius:12px;padding:14px}.gdno svg{width:44px;height:44px;padding:10px;border-radius:12px;background:#e2502f;color:#fff}
+.gdon{display:inline-flex}.gdon.on,.gdon.vpn{color:var(--at)}.gdon.bad{color:light-dark(#c4321a,#ff9b80)}
+.gdt{display:grid}.gdt>div{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:13px;align-items:center;padding:9px 0;border-top:1px solid var(--line)}.gdt>div:first-child{border:0}.gdt b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis}.gdt small{display:block;color:var(--soft);font-size:14px;overflow:hidden;text-overflow:ellipsis}.gdt .field{width:190px;height:42px;font-size:15px}.gdt .row{flex-wrap:nowrap}
+.gdi{width:38px;height:38px;display:grid;place-items:center;flex:none}.gdi>*{width:36px;height:36px;display:block;object-fit:contain}
+.gdl{width:38px;height:38px;border-radius:10px;background:#3167f4;color:#fff;display:grid!important;place-items:center;flex:none}.gdl.vp{background:#5a4fcf}.gdl svg{width:19px;height:19px}
+.gddim{opacity:.5}
+.gdlog{display:grid;font-size:15px}.gdlog>div{display:grid;grid-template-columns:96px 160px 1fr;gap:12px;padding:10px 0;border-top:1px solid var(--line)}.gdlog>div:first-child{border:0}.gdlog b{font-weight:600}.gdlog time,.gdlog span{color:var(--soft);font-variant-numeric:tabular-nums}
+.gdcard{cursor:pointer}.gdscan{grid-template-columns:170px 1fr;align-items:center}.gdcam{height:130px;border-radius:12px;background:#0c1030;color:#8fb2ff;display:grid;place-items:center;overflow:hidden}.gdcam svg{width:56px;height:56px;stroke-width:1}.gdcam img{width:100%;height:100%;object-fit:cover}
+.gd label small{display:block;margin-top:4px}
+#gdask{position:fixed;z-index:850;right:12px;bottom:58px;width:min(400px,calc(100% - 24px));background:var(--panel);color:var(--ink);border-radius:18px;padding:18px;box-shadow:0 18px 50px #0a103077;display:grid;gap:14px}#gdask[hidden]{display:none}#gdask header{display:grid;grid-template-columns:38px 1fr;gap:13px;align-items:start}#gdask header b{font-size:17px;overflow-wrap:anywhere}#gdask p{font-size:14px;color:var(--soft);margin-top:2px;overflow-wrap:anywhere}
+.gdch{display:grid;gap:8px;grid-template-columns:repeat(3,1fr)}.gdch.n2{grid-template-columns:1fr 1fr}.gdch button{display:grid;justify-items:center;align-content:center;gap:7px;min-height:78px;padding:10px 6px;border-radius:13px;background:var(--sunk);font-weight:600;font-size:14px;line-height:1.200;text-align:center}.gdch button:hover{background:var(--a);color:#fff}.gdch svg{width:22px;height:22px}
+.base #gdask{bottom:88px}.phone #gdask{bottom:88px}
+/* Messages stand above a question, never on top of it. */
+body.asks #toasts{transform:translateY(calc(-1*var(--ask,0px) - 10px))}
+@container (max-width:600px){.gdt>div{grid-template-columns:38px minmax(0,1fr)}.gdt>div>:nth-child(3){grid-column:1/-1}.gdt .field{width:100%}.gdlog>div{grid-template-columns:1fr auto;gap:2px 12px}.gdlog span{grid-column:1/-1}.gdscan{grid-template-columns:1fr}.gdpic span{font-size:12px}}

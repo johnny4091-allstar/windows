@@ -249,7 +249,9 @@ def look():
             nets.append({"uuid": uuid, "name": name, "dev": dev, "wifi": wifi, "safe": safe})
     saved = [split(l) for l in out("nmcli", "-t", "-f", "UUID,TYPE,DBUS-PATH,NAME", "connection", "show")[1].splitlines()]
     vpns = [v for l in saved if len(l) > 2 and l[1] in ("vpn", "wireguard") and (v := vpn_of(l[2]))]
-    return {"nets": nets, "on": on, "vpns": sorted(vpns, key=lambda v: v["name"].lower()), "saved": [l[0] for l in saved if l[1] in ("802-11-wireless", "802-3-ethernet")], "online": out("nmcli", "-t", "networking", "connectivity")[1].strip()}
+    # Some VPNs do not say where to look up names. Then the network here has to answer that, or nothing would be found.
+    nodns = [u for u in on if not out("nmcli", "-g", "IP4.DNS,IP6.DNS", "connection", "show", "--active", "uuid", u)[1].strip()]
+    return {"nets": nets, "on": on, "nodns": nodns, "vpns": sorted(vpns, key=lambda v: v["name"].lower()), "saved": [l[0] for l in saved if l[1] in ("802-11-wireless", "802-3-ethernet")], "online": out("nmcli", "-t", "networking", "connectivity")[1].strip()}
 
 
 # ---------- the firewall ----------
@@ -262,7 +264,7 @@ class Guard:
             self.s.update(boot=boot, next=1, numbers={}, wanted=self.s["vpn"] if self.s["vboot"] else "")
         self.numbers = {int(n): a for n, a in self.s["numbers"].items()}
         self.of = {a: n for n, a in sorted(self.numbers.items())}
-        self.net = {"nets": [], "on": [], "vpns": [], "saved": [], "online": ""}
+        self.net = {"nets": [], "on": [], "nodns": [], "vpns": [], "saved": [], "online": ""}
         self.servers, self.asks, self.waiting, self.clients, self.jobs = {}, collections.OrderedDict(), {}, {}, []
         self.counted, self.knocks, self.told, self.dirty, self.looking, self.again, self.settled = {}, {}, 0, False, False, False, 0
         self.busy, self.dropped, self.tries, self.tried, self.error, self.vpnerror = "", False, 0, "", "", ""
@@ -326,6 +328,7 @@ class Guard:
                 *([f"ip daddr {{ {', '.join(by[0])} }} return"] if by[0] else []), *([f"ip6 daddr {{ {', '.join(by[1])} }} return"] if by[1] else []),
                 f"meta mark != 0 meta mark & 0xfc000000 != {YES & 0xfc000000:#x} return",  # WireGuard's own packets
                 "meta skuid 0 th dport { 53, 500, 4500 } return",
+                *([f"ip daddr {HOME4} th dport 53 return", f"ip6 daddr {HOME6} th dport 53 return"] if s["wanted"] in self.net["nodns"] else []),
                 *([f"ip daddr {HOME4} th dport != {{ 53, 853 }} return", f"ip6 daddr {HOME6} th dport != {{ 53, 853 }} return", "ip daddr 224.0.0.251 return"] if home else []),
                 *([f"meta skuid {u} return" for u in self.vpn_users()]), "goto refuse"]
         want = "" if TEST else f"meta skuid 1000-59999 queue flags bypass to {NUMBER}"
@@ -646,7 +649,7 @@ class Guard:
         self.work(lambda: [out("nmcli", "-w", "15", "connection", "down", "uuid", u) for u in ids if u], done)
 
     # ---------- talking to the desktop ----------
-    def state(self):
+    def state(self, uid):
         self.count()
         s, first = self.s, next(iter(self.net["nets"]), None)
         v = self.vpn(s["wanted"])
@@ -654,7 +657,10 @@ class Guard:
                 "place": "none" if not first else "home" if self.is_home(first["uuid"]) else "pub", "net": first and {"name": first["name"], "uuid": first["uuid"], "wifi": first["wifi"]},
                 "log": s["log"][:60], "apps": sorted(({"id": i, "used": s["used"].get(i, 0), **a} for i, a in s["apps"].items()), key=lambda a: (-a["used"], a["name"].lower())), "doors": s["doors"],
                 "vpns": [{k: x[k] for k in ("uuid", "name", "kind", "full")} | {"server": ", ".join(x["servers"][:2]), "on": x["uuid"] in self.net["on"], "busy": x["uuid"] == self.busy} for x in self.net["vpns"]],
-                "vpn": {"name": v["name"] if v else "", "uuid": s["wanted"], "on": bool(s["wanted"]) and s["wanted"] in self.net["on"], "dropped": self.dropped, "held": self.held(), "busy": self.busy, "error": self.vpnerror}, "asks": list(self.asks.values())}
+                "vpn": {"name": v["name"] if v else "", "uuid": s["wanted"], "on": bool(s["wanted"]) and s["wanted"] in self.net["on"], "dropped": self.dropped, "held": self.held(), "busy": self.busy, "error": self.vpnerror, "last": s["vpn"], "nodns": s["wanted"] in self.net["nodns"]}, "asks": self.asked(uid)}
+
+    def asked(self, uid):
+        return [a for a in self.asks.values() if a["uid"] in (None, uid)]
 
     def changed(self, rules=False, quick=True):
         self.dirty = True
@@ -739,11 +745,11 @@ class Guard:
         self.work(ask, lambda r: then() if r == 0 else reply(No("You need to enter the password of an administrator for that.")))
 
     def do_state(self, c, reply):
-        reply(self.state())
+        reply(self.state(c["uid"]))
 
     def do_watch(self, c, reply):
         c["watch"] = True
-        reply({"asks": [a for a in self.asks.values() if a["uid"] in (None, c["uid"])]})
+        reply({"asks": self.asked(c["uid"])})
 
     def do_set(self, c, reply, key, value):
         if key == "place":
@@ -766,18 +772,18 @@ class Guard:
                         self.let(k[4:], "all", {x: self.asks[k][x] for x in ("name", "icon")})
             self.changed(rules=True)
             self.watch_vpn(next((u for u in self.net["on"] if self.vpn(u)), ""))
-            reply(self.state())
+            reply(self.state(c["uid"]))
         self.allowed(c, key in ("on", "print") and value == (key == "print"), then, reply)
 
     def do_app(self, c, reply, app, may):
-        self.allowed(c, False, lambda: (self.let(app, may), reply(self.state())), reply)
+        self.allowed(c, False, lambda: (self.let(app, may), reply(self.state(c["uid"]))), reply)
 
     def do_forget(self, c, reply, app):
         def then():
             if self.s["apps"].pop(app, None):
                 self.number(app, fresh=True)
             self.changed()
-            reply(self.state())
+            reply(self.state(c["uid"]))
         self.allowed(c, False, then, reply)
 
     def do_answer(self, c, reply, key, say):
@@ -821,16 +827,16 @@ class Guard:
             elif old:
                 old["on"] = what == "on"
             self.changed(rules=True)
-            reply(self.state())
+            reply(self.state(c["uid"]))
         self.allowed(c, what in ("add", "on"), then, reply)
 
     def do_vpn(self, c, reply, uuid):
-        self.allowed(c, False, lambda: self.vpn_up(uuid, lambda r: reply(r if isinstance(r, Exception) else self.state())) if uuid else self.vpn_down(lambda r: reply(self.state())), reply)
+        self.allowed(c, False, lambda: self.vpn_up(uuid, lambda r: reply(r if isinstance(r, Exception) else self.state(c["uid"]))) if uuid else self.vpn_down(lambda r: reply(self.state(c["uid"]))), reply)
 
     def do_refresh(self, c, reply):
         """After a VPN was added or removed."""
         self.servers.clear()
-        self.look_again(lambda: reply(self.state()))
+        self.look_again(lambda: reply(self.state(c["uid"])))
 
     # ---------- the loop ----------
     def after(self, seconds, fn):

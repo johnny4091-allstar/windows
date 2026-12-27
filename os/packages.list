@@ -12,6 +12,9 @@ pipewire-audio pavucontrol gstreamer1.0-plugins-base gstreamer1.0-plugins-good g
 # Parts of the computer: touchpads, fingerprint readers, light and turn sensors, printers
 xinput libxss1 gir1.2-gudev-1.0 gir1.2-gstreamer-1.0 fprintd libpam-fprintd iio-sensor-proxy onboard gir1.2-atspi-2.0
 cups cups-client cups-ipp-utils cups-filters ipp-usb avahi-daemon libnss-mdns
+# Firewall and VPN
+nftables network-manager-openvpn network-manager-strongswan libcharon-extra-plugins libcharon-extauth-plugins zbar-tools
+
 # Desktop
 xserver-xorg-core xserver-xorg-input-libinput xserver-xorg-video-fbdev xserver-xorg-video-vesa xinit x11-xserver-utils x11-utils libgl1-mesa-dri mesa-vulkan-drivers mesa-va-drivers
 lightdm lightdm-gtk-greeter light-locker xfwm4 xfconf xfce4-settings lxpolkit pkexec redshift xdg-utils xdg-user-dirs xdg-desktop-portal-gtk libnotify-bin

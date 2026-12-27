@@ -86,10 +86,11 @@ if a == ['monitor']:
         now = os.stat(f).st_mtime_ns
         if now != last: print('changed', flush=True); last = now
         time.sleep(.05)
-if '--active' in a:
+if '--active' in a and a[0] != '-g':
     for c in s['active']: print(':'.join(map(esc, [c['uuid'], c['type'], c.get('dev', ''), 'activated', c['name']])))
 elif a[:4] == ['-t', '-f', 'UUID,TYPE,DBUS-PATH,NAME', 'connection']:
     for c in s['saved']: print(':'.join(map(esc, [c['uuid'], c['type'], '/c/' + c['uuid'], c['name']])))
+elif a[:2] == ['-g', 'IP4.DNS,IP6.DNS']: print(next((c.get('dns', '10.64.0.1') for c in s['active'] if c['uuid'] == a[-1]), ''))
 elif a[0] == '-g': print(next((c.get('safe', '') for c in s['active'] if c['uuid'] == a[-1]), ''))
 elif 'connectivity' in a: print(s['online'])
 elif 'up' in a or 'down' in a:
@@ -330,16 +331,23 @@ def places():
 def vpn():
     (root / "yes").touch()
     # VPN. The way through the tunnel leads nowhere here, so a "no" at once means held back, and "late" means sent into the tunnel.
+    names = lambda: subprocess.run(["/usr/bin/python3", "-c", "import socket;s=socket.socket(2,2);s.settimeout(1);s.sendto(b'x'*20,('192.168.50.1',53));s.recv(99);print('sent')"], user=1000, group=1000, extra_groups=[], cwd="/", capture_output=True, text=True).stdout
+    same("names are found without a VPN", "sent" in names(), True)
     r = d.ask("vpn", WG)
     same("connects", isinstance(r, dict) and (r["vpn"]["on"], r["vpn"]["held"]), (True, True))
     same("nothing goes around it", (got(go(to=FAR)), got(go(uid=0, to=FAR))), ("no", "no"))
-    same("not even for names", "sent" in sh("setpriv --reuid=1000 --clear-groups python3 -c \"import socket;s=socket.socket(2,2);s.settimeout(1);s.sendto(b'x'*20,('192.168.50.1',53));s.recv(99);print('sent')\"").stdout, False)
+    same("not even for names", "sent" in names(), False)
     same("the VPN server and the home network stay in reach", (got(go(uid=0, to="203.0.113.10")), got(go(to="192.168.50.1"))), ("yes", "yes"))
     sh("ip link set upvpn0 up; ip route add 192.0.2.0/24 dev upvpn0")
     p = go(to="192.0.2.5", wait=1)
     same("what goes through it is not held back", (time.sleep(.5), p.poll())[1], None)
     p.kill()
     now = json.loads(nm.read_text())
+    networks(active=[{**c, "dns": "" if c["uuid"] == WG else "x"} for c in now["active"]])
+    until = time.time() + 5
+    while not d.ask("state")["vpn"]["nodns"] and time.time() < until:
+        time.sleep(.1)
+    same("a VPN that cannot look up names leaves that to the network here", ("sent" in names(), d.ask("state")["vpn"]["nodns"]), (True, True))
     networks(active=[c for c in now["active"] if c["uuid"] != WG], fail="Error: Connection activation failed: timeout")
     e = d.wait("vpn", what="dropped")
     same("it drops", (e and e["name"], e and e["held"], got(go(to=FAR))), ("My tunnel", True, "no"))

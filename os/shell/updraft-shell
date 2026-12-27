@@ -20,7 +20,7 @@ from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, JavaScriptCore
 BASE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
 SHELL = BASE / "shell"
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB", "/usr/lib/updraft"))
-import backend, hardware
+import backend, hardware, protect
 
 # Without a real graphics chip, plain drawing is both faster and safer than pretend 3D.
 SOFTWARE = bool(os.environ.get("UPDRAFT_SOFTWARE")) or not any(Path("/dev/dri").glob("renderD*"))
@@ -90,6 +90,7 @@ class Shell(Gtk.Application):
         self.notifications()
         GLib.idle_add(self.watch_windows)
         self.watch = hardware.Watch(self.tell, self.pool.submit, self.awake)
+        protect.Watch(lambda m: GLib.idle_add(lambda: self.tell(ev="guard", m=m) and False)).start()
         # Keep the monitor: without a reference it is thrown away at once and new programs never show up.
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
@@ -512,6 +513,7 @@ ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
     "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "recheck", "deactivate", "power")}
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in ("parts", "choose", "sound", "printers", "printer_add", "printer_drop", "printer_test", "forget_fingers")})
+ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(protect, n)) for n in ("guard", "vpn_file", "vpn_type", "vpn_code", "vpn_drop")})
 ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,
              finger=lambda s, on: hardware.Enrol.start(lambda **e: GLib.idle_add(lambda: s.tell(**e) and False)) if on else hardware.Enrol.stop(), finger_use=lambda s, where, on: hardware.finger_use(where, on))
 ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),

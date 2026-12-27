@@ -20,6 +20,11 @@
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/updraft/part</annotate>
   </action>
+  <action id="os.updraft.guard">
+    <description>Change what protects this computer</description>
+    <message>Enter your password to change the firewall</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+  </action>
   <action id="os.updraft.password">
     <description>Change your password</description>
     <message>Enter your current password to choose a new one</message>
