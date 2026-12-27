@@ -8,7 +8,7 @@ const FS0=[['docs','Documents','folder'],['dl','Downloads','folder'],['pics','Pi
  ['p1','Sunrise','image','pics',6.2,'current'],['p2','Ember','image','pics',5.8,'ember'],['p3','Midnight','image','pics',4.9,'midnight'],
  ['v1','Launch film.mp4','film','vids',1840],['v2','Desk tour.mp4','film','vids',412]]
  .map(([id,name,kind,parent='home',size=0,data=''])=>({id,name,kind,parent,size,data}));
-let D0=()=>({v:3,name:'Upario',mark:'rise',logo:'',color:'#2b4df5',theme:'',paper:'auto',side:'left',mono:false,fs:structuredClone(FS0),
+let D0=()=>({v:4,name:'Upario',mark:'rise',logo:'',color:'#2b4df5',theme:'',paper:'auto',side:'bottom',mono:false,fs:structuredClone(FS0),
  line:{cap:40,rtt:60,loss:.1},boost:true,queue:[{id:1,name:'Launch film.mp4',kind:'film',size:1840,done:742},{id:2,name:'Icon sources.zip',kind:'zip',size:84,done:0},{id:3,name:'Ember',kind:'image',size:5.8,done:0}],
  user:'You',pin:'',wifi:{on:true,net:'Harbour',known:['Harbour']},bt:{on:true,dev:['Keyboard']},air:false,saver:false,warm:false,focus:false,vol:60,bright:100,mid:true,
  h24:false,text:1,contrast:false,calm:false,start:['settings'],off:[],on:[],icons:[],fresh:[],addons:[],apps:{},shape:'',events:[],games:{},view:'grid',sort:'name',
@@ -17,7 +17,9 @@ let S=D0(), saveFailed=false;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));saveFailed=false;return true}catch{if(!saveFailed){saveFailed=true;toast('Storage is full','Recent changes may not be kept. Delete some pictures to make room.')}return false}};
 const upgrade=o=>{const s={...D0(),...o,v:o.v||1};if((o.v||1)<2){for(const f of FS0)if(!s.fs.some(x=>x.id===f.id)&&['dl','mus','w1','m1','m2','m3'].includes(f.id))s.fs.push({...f});s.v=2}
   /* Until version 0.4 the system was called Updraft and was teal. Someone's own name or colour stays. */
-  if(s.v<3){if(s.name==='Updraft')s.name='Upario';if(s.color==='#0b6b68')s.color='#2b4df5';for(const f of s.fs)if(f.id==='d1'&&f.data)f.data=f.data.replace('Welcome to Updraft.','Welcome to Upario.');s.v=3}return s};
+  if(s.v<3){if(s.name==='Updraft')s.name='Upario';if(s.color==='#0b6b68')s.color='#2b4df5';for(const f of s.fs)if(f.id==='d1'&&f.data)f.data=f.data.replace('Welcome to Updraft.','Welcome to Upario.');s.v=3}
+  /* Until version 0.5 the bar stood at the left edge. It can go back there in Settings. */
+  if(s.v<4){if(s.side==='left'){s.side='bottom';s.moved=true}for(const f of s.fs)if(f.id==='d1'&&f.data)f.data=f.data.replace('The launcher is at the top of the rail.','The launcher is the first button on the taskbar.');s.v=4}return s};
 const kids=p=>S.fs.filter(f=>f.parent===p), byId=i=>S.fs.find(f=>f.id===i), binned=f=>{while(f){if(f.parent==='bin')return true;f=byId(f.parent)}return false};
 const icon=f=>f.kind==='image'&&f.data.startsWith('data:')?`<img src="${esc(f.data)}" alt="">`:KIND[f.kind]||KIND.file;
 const wallOf=p=>S.inst.map(r=>r.wall&&{...r.wall,id:'rel:'+r.version}).find(w=>w&&w.id===p);
@@ -49,7 +51,7 @@ const tone=(f,len=.18,when=0,type='sine',vol=.25)=>{const a=audio();if(!a)return
 const wins=new Map(), desk=$('#desk'); let z=10;
 const phone=()=>innerWidth<620;
 /* The full taskbar at the foot of the screen. The installed system still draws its own bar, see os/shell. */
-const based=()=>S.side==='bottom'&&!phone()&&!document.body.matches('.overlay,.desktop,.appwin');
+const based=()=>S.side==='bottom'&&!phone();
 const area=()=>based()?{x:12,y:12,w:innerWidth-24,h:innerHeight-96}:phone()?{x:0,y:66,w:innerWidth,h:innerHeight-150}:S.side==='left'?{x:84,y:66,w:innerWidth-96,h:innerHeight-78}:{x:12,y:66,w:innerWidth-24,h:innerHeight-150};
 const put=w=>{const a=area(),full=w.max||phone();
   if(!full){w.w=Math.min(Math.max(w.w,280),a.w);w.h=Math.min(Math.max(w.h,240),a.h);w.x=Math.min(Math.max(w.x,a.x-w.w+120),a.x+a.w-90);w.y=Math.min(Math.max(w.y,a.y),a.y+a.h-48)}
@@ -102,13 +104,20 @@ const MORE=[];
 const extraApp=(k,art,a)=>{ART[k]=art;APPS[k]={...a,add:true};MORE.push(k);ORDER.push(k)};
 const ORDER=['files','settings','games','store','lift','notes','view','music','sketch','calendar','clock','calc','term','identity','activity','desk','drift','tide','ridge'];
 let appList=()=>ORDER.filter(k=>usable(k)&&!APPS[k].hid);
-let rail=()=>{const l=[...PIN.filter(usable),...[...wins.keys()].filter(k=>!PIN.includes(k))];
-  const t=topWin()?.id,go=`<button class="go" id="go" aria-label="Open launcher" ${based()?'data-tip="Launcher"':'title="Launcher"'}>${logo()}</button>`,apps=l.map(k=>`<button class="app ${wins.has(k)?'on':''} ${k===t?'act':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${k}" aria-label="${APPS[k].t}" ${based()?'data-tip':'title'}="${APPS[k].t}">${ic(k)}</button>`).join('');
-  $('#rail').innerHTML=based()?`<div class="lead">${go}<button class="find" id="find" aria-label="Search apps, files and settings">${g('find')}<span>Search</span></button></div><div class="run">${apps}</div>`:go+apps;tip();
-  const R=$('#rail .run'),a=R&&$('.act',R);if(a&&R.scrollWidth>R.clientWidth)R.scrollLeft=a.offsetLeft-R.offsetLeft-R.clientWidth/2+24};
+/* A button's name: above the taskbar in #tip, or the browser's own hint beside the left edge. */
+const hint=t=>`${based()?'data-tip':'title'}="${esc(t)}"`;
+/* The bar: launcher and search, then the apps. The app in front is always in view, however many there are. */
+const drawBar=(apps,put)=>{const was=$('#rail .run')?.scrollLeft||0,go=`<button class="go" id="go" aria-label="Open launcher" ${hint('Launcher')}>${logo()}</button>`;
+  put(based()?`<div class="lead">${go}<button class="find" id="find" aria-label="Search apps, files and settings">${g('find')}<span>Search</span></button></div><div class="run">${apps}</div>`:go+apps);tip();
+  const R=$('#rail .run'),a=R&&$('.act',R);if(!R)return;R.scrollLeft=was;if(a){const x=a.offsetLeft-R.offsetLeft;if(x<R.scrollLeft)R.scrollLeft=x-8;else if(x+a.offsetWidth>R.scrollLeft+R.clientWidth)R.scrollLeft=x+a.offsetWidth+8-R.clientWidth}};
+let rail=()=>{const l=[...PIN.filter(usable),...[...wins.keys()].filter(k=>!PIN.includes(k))],t=topWin()?.id;
+  drawBar(l.map(k=>`<button class="app ${wins.has(k)?'on':''} ${k===t?'act':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${k}" aria-label="${APPS[k].t}" ${hint(APPS[k].t)}>${ic(k)}</button>`).join(''),h=>{$('#rail').innerHTML=h})};
 /* The name of an app, above the taskbar. */
 let tip=b=>{const t=$('#tip');if(!t)return;if(!b?.dataset.tip||!$('#launch').hidden){t.hidden=true;return}t.textContent=b.dataset.tip;t.hidden=false;const r=b.getBoundingClientRect();t.style.left=Math.max(8,Math.min(innerWidth-t.offsetWidth-8,r.left+r.width/2-t.offsetWidth/2))+'px'};
-$('#rail').onpointerover=e=>{if(e.pointerType!=='touch')tip(e.target.closest('button'))};$('#rail').onpointerleave=()=>tip();$('#rail').onfocusin=e=>{if(e.target.matches(':focus-visible'))tip(e.target)};$('#rail').onfocusout=()=>tip();
+/* A bar that is drawn again under a resting mouse sends the same event, so only a mouse that moved shows a name. */
+let rest='';const pointAt=e=>e.clientX+' '+e.clientY;$('#rail').onpointermove=e=>{rest=pointAt(e)};
+$('#rail').onpointerover=e=>{if(e.pointerType!=='touch'&&pointAt(e)!==rest)tip(e.target.closest('button'))};$('#rail').onpointerleave=()=>{rest='';tip()};$('#rail').onfocusin=e=>{if(e.target.matches(':focus-visible'))tip(e.target)};$('#rail').onfocusout=()=>tip();
+$('#rail').addEventListener('wheel',e=>{const R=$('#rail .run');if(R&&!e.deltaX){R.scrollLeft+=e.deltaY;tip()}},{passive:true});
 $('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go'||t.id==='find'){tip();return $('#launch').hidden?launch():hide()}const k=t.dataset.app,w=wins.get(k);hide();if(w&&!w.min&&topWin()===w){w.min=true;put(w);markTop()}else if(w)focusWin(w);else openApp(k)};
 const DESKTOP=['files','games','settings','store','music','sketch','calendar','clock','desk','bin'];
 /* Icons someone added themselves come after the ones Upario starts with. */
@@ -125,13 +134,15 @@ let iconMenu=(k,x,y)=>{const mine=S.icons.includes(k),fixed=DESKTOP.includes(k)|
   menu(x,y,[['Open',()=>openApp(k)],!phone()&&!fixed&&(mine?['Remove from desktop',()=>{S.icons=S.icons.filter(i=>i!==k);save();icons()}]:['Add to desktop',()=>{S.icons.push(k);save();icons()}]),!CORE.includes(k)&&['Remove app',()=>{hide();dropApp(k)}]])};
 let hide=()=>{$('#launch').hidden=$('#quick').hidden=$('#ctx').hidden=true};
 const openFile=f=>f.kind==='folder'?(APPS.files.go(f.id),openApp('files',1)):f.kind==='doc'?openApp('notes',f.id):f.kind==='image'?openApp('view',f.id):f.kind==='audio'?openApp('music',+f.data||0):toast(f.name,'There is no player for this sample file. You can still send it with Lift.');
+/* The launcher's second column. Beside the left edge it stands under the apps, where an empty part says nothing. */
+const sideList=(l,h,q,any)=>{const r=$('.recent',l);r.dataset.t=q?'Files and settings':'Recent';r.innerHTML=h||(based()?`<p class="soft">${q?'No files or settings with that name.':'Files you open show up here.'}</p>`:q&&!any?'<p class="soft">Nothing found.</p>':'')};
 /* Newly added apps come first, under a heading of their own, until they are opened. */
-const appGrid=(list,pic,q)=>{const b=([k,t])=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${pic(k)}<span>${esc(t)}</span></button>`,n=q?[]:list.filter(x=>S.fresh.includes(x[0])).slice(0,8),r=list.filter(x=>!n.includes(x));return n.length?`<h4>New</h4>${n.map(b).join('')}<h4>All apps</h4>${r.map(b).join('')}`:r.map(b).join('')};
+const appGrid=(list,pic,q)=>{const b=([k,t])=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${pic(k)}<span>${esc(t)}</span></button>`,n=q?[]:list.filter(x=>S.fresh.includes(x[0])).slice(0,8),r=list.filter(x=>!n.includes(x));if(q&&!list.length&&based())return'<p class="soft">No apps with that name.</p>';return n.length?`<h4>New</h4>${n.map(b).join('')}<h4>All apps</h4>${r.map(b).join('')}`:r.map(b).join('')};
 let launch=()=>{hide();const l=$('#launch');l.hidden=false;
   l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings"><div class="apps"></div><div class="recent"></div><div class="row foot" style="margin-top:14px"><b class="me">${esc(S.user||'You')}</b><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
   const fill=()=>{const q=$('#seek').value.trim().toLowerCase(),apps=appList().filter(k=>APPS[k].t.toLowerCase().includes(q)||q&&(APPS[k].d||'').toLowerCase().includes(q)),fs=S.fs.filter(f=>!binned(f)&&(q?f.name.toLowerCase().includes(q):f.kind==='doc')).slice(0,q?5:3),st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(q)).slice(0,4):[];
     $('.apps',l).innerHTML=appGrid(apps.map(k=>[k,APPS[k].t]),ic,q);
-    $('.recent',l).innerHTML=st.map(([i,t])=>`<button data-s="${i}">${ic('settings')}<span>${t} settings</span></button>`).join('')+fs.map(f=>`<button data-f="${f.id}">${icon(f)}<span>${esc(f.name)}</span></button>`).join('')||(apps.length?'':'<p class="soft">Nothing found.</p>')};
+    sideList(l,st.map(([i,t])=>`<button data-s="${i}">${ic('settings')}<span>${t} settings</span></button>`).join('')+fs.map(f=>`<button data-f="${f.id}">${icon(f)}<span>${esc(f.name)}</span></button>`).join(''),q,apps.length)};
   fill();$('#seek').oninput=fill;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click()};if(!phone())$('#seek').focus()};
 $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.app)openApp(d.app);if(d.s)openApp('settings',d.s);if(d.f){hide();openFile(byId(d.f))}if(d.p){hide();({lock,boot,off:powerOff})[d.p]()}};
 const clock=(d=new Date())=>d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit',hour12:!S.h24});

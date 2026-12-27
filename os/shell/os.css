@@ -1,4 +1,4 @@
-/* On a real screen the page is see-through, and the status area sits at the foot of the rail. */
+/* On a real screen the page is see-through. With the bar at the left edge, the status area sits at its foot. */
 @font-face{font-family:"Outfit";src:url(outfit.ttf) format("truetype");font-weight:100 900;font-display:swap}
 body.overlay{background:transparent}
 body.desktop{background:#080e30}
@@ -7,24 +7,25 @@ body.appwin{background:var(--panel);color:var(--ink)}
 .rail{padding-bottom:170px;overflow:hidden}
 .rail::-webkit-scrollbar{display:none}
 .overlay ::-webkit-scrollbar{width:12px}.overlay ::-webkit-scrollbar-thumb{background:var(--line);border:3px solid var(--panel);border-radius:6px}/* the system's own scrollbar fades, and without 3D each step of the fade blanks the page */
-.rail .app img,.apps img,.recent img{width:38px;height:38px;object-fit:contain}
+.rail .app img,.recent img{width:38px;height:38px;object-fit:contain}
+.apps img{width:46px;height:46px;padding:4px;object-fit:contain}.apps img.pl{padding:0}
 img.pl{background:none;object-fit:contain}
 .recent img{width:26px;height:26px}
 .rail .app.act{background:var(--sunk)}
 .pill{z-index:901;left:12px;right:auto;top:auto;bottom:18px;width:60px;height:auto;flex-direction:column;gap:9px;padding:10px 0;font-size:12.500px;background:none;box-shadow:none;border-radius:14px}
 .pill:hover{background:var(--sunk)}
 .pill span{flex-direction:column;gap:2px;line-height:1.15;text-align:center}
-.bottom .rail{padding:0 8px;overflow:visible}
-.bottom .pill{left:auto;right:12px;bottom:12px;width:auto;height:60px;flex-direction:row;padding:0 16px;gap:14px;font-size:14px;background:var(--panel);box-shadow:0 10px 30px #0a103040}
-.bottom .pill span{flex-direction:row}
+.base .pill{left:auto;width:auto;flex-direction:row}
+.base .pill span{flex-direction:row;gap:5px}
 #launch{left:84px;top:12px;width:476px;max-height:calc(100% - 24px)}
 #quick{left:84px;right:auto;top:auto;bottom:12px;width:340px;max-height:calc(100% - 24px)}
-.bottom #launch{left:50%;translate:-50% 0;top:auto;bottom:84px;max-height:calc(100% - 96px)}
-.bottom #quick{left:auto;right:12px;bottom:84px}
+.base #quick{left:auto;right:12px}
 #toasts{bottom:16px;right:16px;width:350px}
 .note{right:18px;top:14px;bottom:auto}
+.base .note{top:auto}
 .desktop #icons{inset:20px 16px 16px 100px}
 .bottom #icons{inset:20px 16px 90px 20px}
+.desktop.bottom #widgets{top:16px;bottom:132px}
 #icons img{width:50px;height:50px}
 .net-list .opt p{margin-top:0}
 .cover.ask{background:#0a1030b8;color:#fff}

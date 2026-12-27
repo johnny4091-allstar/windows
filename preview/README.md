@@ -7,7 +7,7 @@ Open `index.html` in a browser to try it. Opened this way it runs in test mode: 
 | File | What it holds |
 | --- | --- |
 | `art.js` | Icons, logos and wallpapers |
-| `core.js` | Windows, app rail, launcher, notifications, lock screen |
+| `core.js` | Windows, taskbar, launcher, notifications, lock screen |
 | `cloud.js` | Updates, license keys, Control Desk |
 | `settings.js` | Every Settings page |
 | `apps.js` | Files, Lift, Notes, Music, Sketch and the other apps |

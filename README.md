@@ -41,7 +41,7 @@ Microsoft, Windows, Word, Excel and PowerPoint are trademarks of Microsoft. Upar
 
 ### A desktop of its own
 
-Apps live on a rail at the edge of the screen, and one launcher finds apps, files and settings. Wallpaper, colors, icon style and the position of the rail can all be changed, by day or by night. Firefox, a file manager, a video player, notes, music, drawing and a calendar are included, along with three original games: Ember Drift, Tidelock and Ridge Claim.
+Apps live on a taskbar at the bottom of the screen, between the launcher and the clock. One search finds apps, files and settings. Wallpaper, colors, icon style and the position of the taskbar can all be changed, by day or by night. Firefox, a file manager, a video player, notes, music, drawing and a calendar are included, along with three original games: Ember Drift, Tidelock and Ridge Claim.
 
 <img src="docs/images/trio.png" alt="The Tidelock game, the Upario launcher and the Ridge Claim game">
 
