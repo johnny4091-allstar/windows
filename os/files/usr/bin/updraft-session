@@ -17,8 +17,8 @@ if [ -d /run/live/medium ]; then
 else
   light-locker --lock-on-suspend --late-locking &
 fi
-# "Install Upario" in the start-up menu, and Upario Setup, open the installer straight away.
-if [ -d /run/live/medium ] && grep -qw updraft.install /proc/cmdline; then (sleep 6; exec updraft-install) & fi
+# "Install Upario" in the start-up menu asks its questions before there is a desktop. "Look around first" goes on to it.
+if grep -qw updraft.install /proc/cmdline; then updraft-install; fi
 n=0
 while [ $n -lt 5 ]; do
   began=$(date +%s)

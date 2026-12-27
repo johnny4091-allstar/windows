@@ -403,6 +403,16 @@ def ask_lock(service, do, kid, **more):
     return said, {"body": got["body"], "sig": got["sig"]}
 
 
+def first():
+    """The answers of the setup for the first start of the desktop. They are handed over once."""
+    try:
+        said = json.loads(read(CONF / "first.json") or "null")
+    except ValueError:
+        said = None
+    (CONF / "first.json").unlink(missing_ok=True)
+    return said if isinstance(said, dict) else None
+
+
 def saved_licence():
     try:
         l = json.loads(read(CONF / "licence.json") or "null")

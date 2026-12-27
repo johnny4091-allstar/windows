@@ -47,6 +47,7 @@ class Shell(Gtk.Application):
         self.pool = concurrent.futures.ThreadPoolExecutor(6)
         self.own, self.main, self.overlay, self.desktop, self.apps, self.nid = {}, None, None, None, {}, 0
         self.watch = self.board = self.near = None
+        self.film = self.asked = False
         for name in ("launcher", "quick", "screens"):
             a = Gio.SimpleAction.new(name, None)
             a.connect("activate", lambda _a, _p, n=name: self.tell(ev="toggle", what=n))
@@ -66,18 +67,7 @@ class Shell(Gtk.Application):
             return
         Gtk.Window.set_default_icon_name("updraft")
         self.hold()
-        data = Path(GLib.get_user_data_dir()) / "updraft"
-        self.web = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(base_data_directory=str(data), base_cache_directory=str(Path(GLib.get_user_cache_dir()) / "updraft")))
-        self.web.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
-        self.web.register_uri_scheme("updraft", self.serve)
-        sec = self.web.get_security_manager()
-        sec.register_uri_scheme_as_secure("updraft")
-        sec.register_uri_scheme_as_cors_enabled("updraft")
-        ucm = WebKit2.UserContentManager()
-        ucm.connect("script-message-with-reply-received::updraft", self.on_message)
-        ucm.register_script_message_handler_with_reply("updraft", None)
-        self.main = WebKit2.WebView(web_context=self.web, user_content_manager=ucm)
-        self.prepare(self.main)
+        self.page()
         self.overlay = self.window(Gdk.WindowTypeHint.DOCK, "Upario", self.main)
         self.overlay.set_keep_above(True)
         self.overlay.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and self.tell(ev="toggle", what="none") and False)
@@ -99,6 +89,21 @@ class Shell(Gtk.Application):
         # Keep the monitor: without a reference it is thrown away at once and new programs never show up.
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
+
+    def page(self):
+        """The one web page of this program, and its line to the system."""
+        data = Path(GLib.get_user_data_dir()) / "updraft"
+        self.web = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(base_data_directory=str(data), base_cache_directory=str(Path(GLib.get_user_cache_dir()) / "updraft")))
+        self.web.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+        self.web.register_uri_scheme("updraft", self.serve)
+        sec = self.web.get_security_manager()
+        sec.register_uri_scheme_as_secure("updraft")
+        sec.register_uri_scheme_as_cors_enabled("updraft")
+        ucm = WebKit2.UserContentManager()
+        ucm.connect("script-message-with-reply-received::updraft", self.on_message)
+        ucm.register_script_message_handler_with_reply("updraft", None)
+        self.main = WebKit2.WebView(web_context=self.web, user_content_manager=ucm)
+        self.prepare(self.main)
 
     def full_redraws(self):
         """Without 3D, a small repaint of a see-through page loses everything around it, so ask the page to repaint whole.
@@ -190,6 +195,8 @@ class Shell(Gtk.Application):
 
     def focus(self, on):
         """Keyboard input for the launcher and the lock-style panels."""
+        self.asked = bool(on)
+        self.overlay.set_keep_above(self.asked or not self.film)
         win = self.overlay.get_window()
         seat = Gdk.Display.get_default().get_default_seat()
         if on:
@@ -364,6 +371,9 @@ class Shell(Gtk.Application):
                     continue
                 out.append({"xid": w.get_xid(), "name": w.get_name(), "app": self.app_of(w), "active": w == active, "min": w.is_minimized()})
             self.tell(ev="windows", list=out)
+            # A film or a game on the whole screen belongs in front of the taskbar.
+            self.film = bool(active and active.is_fullscreen() and not active.is_minimized() and active.get_pid() != me)
+            self.overlay.set_keep_above(self.asked or not self.film)
             return False
 
         def opened(_s, w):
@@ -551,7 +561,7 @@ MAIN = {
 }
 ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
-    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
+    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "first", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in ("parts", "choose", "sound", "printers", "printer_add", "printer_drop", "printer_test", "forget_fingers")})
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(protect, n)) for n in ("guard", "vpn_file", "vpn_type", "vpn_code", "vpn_drop")})
 ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,

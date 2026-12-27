@@ -1,6 +1,6 @@
 /* Sharing with a phone, tested with the real program and real browsers that behave like an iPhone and an Android phone.
    node os/tests/share.mjs [folder for pictures] */
-import {spawn} from 'node:child_process';
+import {spawn,spawnSync} from 'node:child_process';
 import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync,copyFileSync,readFileSync as read} from 'node:fs';
@@ -117,6 +117,11 @@ const one=await photo(['#ffb057','#2f7dff']),two=await photo(['#c9b6ff','#5a4fcf
 /* the computer restarts, the phone comes back by itself; then it is removed */
 {await pc.end();await i.p.waitForSelector('text=Looking for the computer');await shot(i.p,'iphone-lost');pc=new Pc;await pc.do('state');await until(()=>pc.s?.phones.find(x=>x.id===i.id)?.here,'back after a restart',12000);await i.p.waitForSelector('text=Connected');await i.p.reload();await i.p.waitForSelector('.send');
  await pc.do('drop',i.id);await i.p.waitForSelector('text=does not know this phone',{timeout:15000});ok(await i.p.evaluate(()=>localStorage.getItem('upario'))===null,'the phone forgets its secret')}
+/* which addresses count: parts that are switched off come from Linux as empty entries, and tunnels are not nearby */
+{const net=[{ifname:'lo',addr_info:[{local:'127.0.0.1'}]},{},{ifname:'eth0',addr_info:[{local:'192.168.7.20'},{local:'fe80::1'}]},{ifname:'wg0',addr_info:[{local:'10.9.0.2'}]},{},{ifname:'wlan0',addr_info:[{local:'10.42.0.1'},{local:'8.8.8.8'}]}],
+ py=`import sys,json;sys.argv=['x'];from importlib.machinery import SourceFileLoader as L;m=L('share',${JSON.stringify(join(SHELL,'share'))}).load_module();m.run=lambda *c,**k:json.dumps([{'dev':'wlan0'}] if 'route' in c else json.loads(sys.stdin.read()));print(json.dumps(m.addresses()))`;
+ const e={...process.env,UPDRAFT_LIB:SHELL,PYTHONDONTWRITEBYTECODE:'1'};delete e.UPDRAFT_SHARE_AT;
+ const got=spawnSync('python3',['-W','ignore','-c',py],{input:JSON.stringify(net),env:e,encoding:'utf8'});ok(JSON.parse(got.stdout||'[]').filter(x=>!x.includes(':')).join()==='10.42.0.1,192.168.7.20','its own addresses: '+got.stdout+got.stderr.slice(-300))}
 {await pc.do('switch','on',false);await nap(1500);ok(await ask('GET','/').then(()=>false,()=>true),'switched off, nobody answers');const s=await pc.do('switch','on',true);ok(s.on,'and on again');ok((await ask('GET','/')).code===200,'answers again')}
 ok(!i.errs.length&&!a.errs.length,'no errors on the page: '+[...i.errs,...a.errs]);
 await b.close();await pc.end();ok(!existsSync(join(home,'.cache/updraft/arriving')),'nothing half is left behind');rmSync(T,{recursive:true});

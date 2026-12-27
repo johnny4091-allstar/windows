@@ -1,5 +1,5 @@
 """The desktop's side of sharing with phones: it runs /usr/lib/updraft/share, and makes a Wi-Fi of its own where there is none."""
-import json, os, re, secrets, subprocess, sys, threading, time
+import getpass, json, os, re, secrets, subprocess, sys, threading, time
 from pathlib import Path
 
 import backend
@@ -89,7 +89,7 @@ def own_wifi(on):
     letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     word = lambda n: "".join(secrets.choice(letters) for _ in range(n))
     name, key = "Upario " + word(4), word(12).lower()
-    code, _ = nm("connection", "add", "type", "wifi", "ifname", dev, "con-name", OWN, "autoconnect", "no", "ssid", name, "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
+    code, _ = nm("connection", "add", "type", "wifi", "ifname", dev, "con-name", OWN, "autoconnect", "no", "connection.permissions", "user:" + getpass.getuser(), "ssid", name, "802-11-wireless.mode", "ap", "802-11-wireless.band", "bg",
                  "ipv4.method", "shared", "ipv6.method", "disabled", "802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.proto", "rsn",
                  "802-11-wireless-security.pairwise", "ccmp", "802-11-wireless-security.group", "ccmp", "802-11-wireless-security.psk", key)
     if code or nm("connection", "up", "id", OWN, wait=40)[0]:

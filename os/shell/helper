@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 """The only part that runs as administrator. It accepts a fixed set of actions and prints progress as JSON lines."""
-import base64, hashlib, json, os, re, shutil, subprocess, sys, tempfile, urllib.request
+import base64, grp, hashlib, json, os, pwd, re, shutil, subprocess, sys, tempfile, urllib.request
 
 SHARE = "/usr/share/updraft"
 MENU = "/usr/local/share/applications"
@@ -170,14 +170,41 @@ def release(version):
         apt("install", path, start=40, text="Installing")
 
 
+LATER = "/var/lib/updraft/later"
+
+
+def chosen(wish):
+    """The programs and languages picked in the setup, when they could not come along at once. Upario's installer wrote the list."""
+    there = set(subprocess.run(["apt-cache", "pkgnames"], capture_output=True, text=True, env=ENV).stdout.split())
+    get = [w for w in dict.fromkeys(wish) if re.fullmatch(r"[a-z0-9][a-z0-9.+-]+", w) and w in there]
+    if get:
+        if "wireshark" in get:
+            subprocess.run(["debconf-set-selections"], input="wireshark-common wireshark-common/install-setuid boolean true\n", text=True, env=ENV)
+        apt("install", "--no-remove", *get, start=20, text="Installing")
+        if "openssh-server" in get:  # nobody asked for a door into this computer: it is there, and switched off
+            subprocess.run(["systemctl", "disable", "--now", "ssh.service", "ssh.socket"], capture_output=True, env=ENV)
+        try:
+            who = pwd.getpwuid(1000).pw_name
+        except KeyError:
+            who = ""
+        for g in ("wireshark", "libvirt", "kvm"):
+            if who and {"wireshark", "virt-manager"} & set(get) and g in {x.gr_name for x in grp.getgrall()}:
+                subprocess.run(["usermod", "-aG", g, who], capture_output=True, env=ENV)
+    os.remove(LATER)
+
+
 def fetch_parts(start=0):
     """What this version of Upario works with and this computer does not have yet. An update installs without it when Debian's list was too old."""
     show = lambda *a: subprocess.run(["dpkg-query", "-W", *a], capture_output=True, text=True, env=ENV).stdout
     want = re.findall(r"[a-z0-9][a-z0-9.+-]+", show("-f", "${Recommends}", "updraft-desktop"))
     have = {l.split()[0] for l in show("-f", "${Package} ${db:Status-Status}\n").splitlines() if l.endswith(" installed")}
-    if set(want) - have:
+    wish = open(LATER).read().split() if os.path.isfile(LATER) else []
+    if set(want) - have or wish:
         apt("update", start=start, end=start + 10)
+    if set(want) - have:
         apt("install", "--no-install-recommends", "--no-remove", *sorted(set(want) - have), start=start + 10, text="Installing")
+    if wish:
+        chosen(wish)
     subprocess.run(["systemctl", "disable", "--now", "updraft-parts.timer"], capture_output=True, env=ENV)
     subprocess.run(["systemctl", "start", "--no-block", "updraft-guard.service"], capture_output=True, env=ENV)  # if it was still missing something
 

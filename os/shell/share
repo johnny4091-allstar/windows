@@ -53,8 +53,9 @@ def addresses():
     if "UPDRAFT_SHARE_AT" in os.environ:  # for the checks in os/tests/share.mjs
         return os.environ["UPDRAFT_SHARE_AT"].split()
     try:
+        # Parts that are switched off come as empty entries.
         first = [r.get("dev") for r in json.loads(run("ip", "-j", "-4", "route", "show", "default") or "[]")]
-        found = [(l["ifname"], a["local"]) for l in json.loads(run("ip", "-j", "addr", "show", "up") or "[]") if not re.match(r"lo$|wg|tun|tap|ppp|upvpn|nm-xfrm|virbr|docker|podman|lxc|veth|br-|waydroid", l["ifname"]) for a in l.get("addr_info", []) if near(a["local"])]
+        found = [(l["ifname"], a["local"]) for l in json.loads(run("ip", "-j", "addr", "show", "up") or "[]") if l.get("ifname") and not re.match(r"lo$|wg|tun|tap|ppp|upvpn|nm-xfrm|virbr|docker|podman|lxc|veth|br-|waydroid", l["ifname"]) for a in l.get("addr_info", []) if near(a["local"])]
     except (ValueError, KeyError):
         return []
     return [a for _, a in sorted(found, key=lambda x: (":" in x[1], x[0] not in first))]

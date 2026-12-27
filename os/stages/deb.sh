@@ -5,7 +5,7 @@ node "$HERE/assets.mjs" "$P"
 mkdir -p "$P/usr/share/updraft/shell" "$P/usr/share/fonts/truetype/updraft" "$P/usr/share/doc/updraft-desktop"
 mv "$P/boot/grub-background.png" "$P/usr/share/updraft/grub.png"; rmdir "$P/boot"
 install -m755 "$HERE/shell/updraft-shell" "$P/usr/bin/"
-install -m755 "$HERE/shell/helper" "$HERE/shell/part" "$HERE/shell/password" "$HERE/shell/wine" "$HERE/shell/computer" "$HERE/shell/guard" "$HERE/shell/share" "$HERE/shell/send" "$P/usr/lib/updraft/"
+install -m755 "$HERE/shell/helper" "$HERE/shell/part" "$HERE/shell/password" "$HERE/shell/wine" "$HERE/shell/computer" "$HERE/shell/guard" "$HERE/shell/share" "$HERE/shell/send" "$HERE/shell/installer" "$HERE/shell/setup" "$P/usr/lib/updraft/"
 install -m644 "$HERE/shell/backend.py" "$HERE/shell/hardware.py" "$HERE/shell/protect.py" "$HERE/shell/netfilter.py" "$HERE/shell/near.py" "$HERE/shell/quickshare.py" "$P/usr/lib/updraft/"
 # App Depot: the page shows preview/programs.js, and the installer accepts only what that same list names.
 node "$HERE/programs/allow.js" > "$P/usr/share/updraft/depot.json"
