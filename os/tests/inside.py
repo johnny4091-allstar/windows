@@ -57,6 +57,8 @@ def person(op, *args):
 protect.guard("vpn", None)
 for v in state()["vpns"]:
     protect.vpn_drop(v["uuid"])
+for a in person("state")["asks"]:
+    person("answer", a["id"], "none")
 for a in state()["apps"]:
     protect.guard("forget", a["id"])
 
