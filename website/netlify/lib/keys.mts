@@ -54,7 +54,7 @@ export const setShop = (v: Shop) => store().setJSON('shop', v);
 
 // Tells the update site to fetch the list again. It signs the list, and computers only believe what it signed.
 export async function send(): Promise<'sent' | 'off' | 'failed'> {
-  const hook = Netlify.env.get('RENDER_HOOK') || '';
+  const hook = (Netlify.env.get('RENDER_HOOK') || '').trim();
   if (!live() || !/^https:\/\/api\.render\.com\/deploy\/srv-[\w-]+\?key=[\w-]+$/.test(hook)) return 'off';
   try { return (await fetch(hook, {method: 'POST', signal: AbortSignal.timeout(8000)})).ok ? 'sent' : 'failed'; } catch { return 'failed'; }
 }
