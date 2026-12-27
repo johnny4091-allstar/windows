@@ -45,4 +45,4 @@ dialog{border:0;border-radius:22px;padding:26px;width:min(440px,100% - 32px);bac
   .seg{width:100%}.seg button{flex:1}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
-.list.trials li{grid-template-columns:minmax(0,1.150fr) minmax(0,1fr) auto}@media(max-width:1180px){.list.trials .pc{grid-row:auto;grid-column:1}.list.trials .more{grid-column:2;grid-row:1/span 2}.list.trials li>span:last-child:empty{display:none}}
+.list.trials li{grid-template-columns:minmax(0,1.150fr) minmax(0,1fr) 158px}.trials+p{margin:18px 0 0}@media(max-width:1180px){.list.trials li{grid-template-columns:minmax(0,1fr) auto}.list.trials .pc{grid-row:auto;grid-column:1}.list.trials .more{grid-column:2;grid-row:1/span 2;padding:0 12px}.list.trials li>span:last-child:empty{display:none}}
