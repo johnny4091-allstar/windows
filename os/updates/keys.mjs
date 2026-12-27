@@ -12,6 +12,8 @@ const pretty = k => k.match(/.{5}/g).join('-'), tidy = k => k.toUpperCase().repl
 const id = k => createHash('sha256').update('updraft-licence:' + k).digest('hex');
 const cell = s => String(s).replace(/[\\|<>`*_[\]@#]/g, c => '&#' + c.charCodeAt(0) + ';');
 const list = existsSync('keys.json') ? JSON.parse(readFileSync('keys.json', 'utf8')) : [];
+const from = existsSync('shop.json') && JSON.parse(readFileSync('shop.json', 'utf8')).from;
+if (from) fail(`The licence keys are on the website now: ${new URL('/admin/', from)}`); // two lists would cancel each other out
 const save = () => writeFileSync('keys.json', JSON.stringify(list, null, 1) + '\n');
 const table = rows => rows.length ? '| Ends in | For | State | Made |\n| :-- | :-- | :-- | :-- |\n' + rows.map(r => `| \`${r.tail}\` | ${cell(r.who) || '-'} | ${r.on ? 'On' : '**Off**'} | ${r.at.slice(0, 10)} |`).join('\n') : 'There are no keys yet.';
 const done = (show, wait = []) => console.log(JSON.stringify({show, wait}));

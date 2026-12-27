@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Upario, a new desktop for your PC</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="Upario is an operating system for everyday computers, with its own look, apps and games. Try the desktop in your browser.">
+<meta name="theme-color" content="#0a1550">
+<meta property="og:title" content="Upario, a new desktop for your PC">
+<meta property="og:description" content="An operating system with its own look, apps and games. Try the desktop in your browser.">
+<meta property="og:image" content="/img/share.jpg">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="preload" href="/outfit.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="hero">
+  <svg class="sky" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+    <defs>
+      <linearGradient id="a" x1="0" y1=".5" x2="1" y2=".3"><stop stop-color="#1a36d6"/><stop offset="1" stop-color="#2f7dff"/></linearGradient>
+      <linearGradient id="b" x1="0" y1=".5" x2="1" y2=".3"><stop stop-color="#142bbd"/><stop offset="1" stop-color="#1c9cff"/></linearGradient>
+    </defs>
+    <path fill="url(#a)" d="M0 760C300 640 560 690 800 760C1090 846 1340 800 1600 640V1000H0Z"/>
+    <path fill="url(#b)" d="M0 890C260 800 560 790 860 870C1140 942 1390 900 1600 790V1000H0Z"/>
+  </svg>
+
+  <nav class="wrap top" aria-label="Main">
+    <a class="logo" href="/" aria-label="Upario, home"><img src="/icon.svg" alt="" width="38" height="38"><span>upario</span></a>
+    <div class="links"><a href="#apps">Apps</a><a href="#office">Office</a><a href="#install">Install</a><a href="#license">License</a></div>
+    <a class="btn small light" href="#install">Get Upario</a>
+  </nav>
+
+  <div class="wrap lead">
+    <h1>A new desktop for the PC you already have</h1>
+    <p>Upario is an operating system with its own look, apps and games. It installs from one download.</p>
+    <p class="row"><a class="btn sunny" href="/try/">Try it in your browser</a><a class="btn clear" href="#install">See how it installs</a></p>
+  </div>
+
+  <div class="stage">
+  <svg class="dawn" viewBox="-800 -800 1600 1600" aria-hidden="true"><defs><linearGradient id="sun" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#ff4f55"/><stop offset="1" stop-color="#ffb057"/></linearGradient></defs><circle r="790" fill="#0d1c6e"/><circle r="560" fill="#112794"/><circle r="380" fill="#1a3cc6"/><circle r="245" fill="#3167f4"/><circle class="sun" r="140" fill="url(#sun)"/></svg>
+  <a class="screen" href="/try/" aria-label="Open the desktop in your browser">
+    <img src="/img/hero.webp" srcset="/img/hero-s.webp 1100w, /img/hero.webp 2200w" sizes="(max-width:1180px) 94vw, 1120px" width="2200" height="1341" alt="The Upario desktop with Files and Settings open, a clock and a calendar" fetchpriority="high">
+  </a>
+  </div>
+</header>
+
+<main id="main">
+<section class="wrap three" aria-label="What makes it different">
+  <div><h2>Everything at the edge</h2><p>Your apps sit on a rail at the side of the screen. One launcher finds apps, files and settings.</p></div>
+  <div><h2>Made to be changed</h2><p>Pick the wallpaper, colors, icon style and where the rail goes, by day and by night.</p></div>
+  <div><h2>Updates itself</h2><p>New versions arrive on their own and install with one click. Security fixes install by themselves.</p></div>
+</section>
+
+<section class="blue" id="apps">
+  <div class="wrap side">
+    <div class="say">
+      <h2>About 400 apps, games and add-ons</h2>
+      <p>App Depot has them in one place. What you add shows up on your desktop and in the launcher right away.</p>
+      <ul>
+        <li><b>From other makers:</b> LibreOffice, Google Chrome, Spotify, Discord, Steam, Blender and many more.</li>
+        <li><b>Made for Upario:</b> 34 apps and games such as Tasks, Budget, Piano, Chess and Solitaire.</li>
+        <li><b>Windows programs:</b> many 64-bit ones open too. Not all of them do.</li>
+      </ul>
+    </div>
+    <img class="shot" src="/img/depot.webp" srcset="/img/depot-s.webp 1100w, /img/depot.webp 1900w" sizes="(max-width:900px) 92vw, 720px" width="1900" height="1224" loading="lazy" alt="App Depot, showing LibreOffice, Google Chrome, Spotify, Zoom and other programs with an Add button">
+  </div>
+</section>
+
+<section class="wrap games" aria-labelledby="g">
+  <div class="mid"><h2 id="g">Three games made for Upario</h2><p>They come with the system. You can play them now in the browser version.</p></div>
+  <figure><img src="/img/drift.webp" width="900" height="663" loading="lazy" alt="Ember Drift: a glowing spark floats over dark hills with street lamps"><figcaption><b>Ember Drift</b>Blow a spark through the night and light every lantern.</figcaption></figure>
+  <figure><img src="/img/tide.webp" width="760" height="1025" loading="lazy" alt="Tidelock: a grid of nine dials, some pointing up"><figcaption><b>Tidelock</b>Turn one dial and its neighbors turn too. Point them all up.</figcaption></figure>
+  <figure><img src="/img/ridge.webp" width="760" height="1063" loading="lazy" alt="Ridge Claim: a board with numbered pieces around a mountain"><figcaption><b>Ridge Claim</b>Take ground from the computer, one height at a time.</figcaption></figure>
+</section>
+
+<section class="pale" id="office">
+  <div class="wrap">
+    <div class="mid"><h2>Opens your Word, Excel and PowerPoint files</h2><p>Upario Office has Write, Tables and Present, plus mail, calendar, notes and more. It runs in your browser today as a preview. Mail and chat do not send anything yet.</p><p><a class="btn" href="/office/">Open Upario Office</a></p></div>
+    <div class="fan"><img src="/img/write.webp" width="1500" height="941" loading="lazy" alt="Write, with a business plan open"><img src="/img/present.webp" width="1500" height="941" loading="lazy" alt="Present, with the first slide of a review"><img src="/img/tables.webp" width="1500" height="941" loading="lazy" alt="Tables, with sales figures and charts"></div>
+  </div>
+</section>
+
+<section class="sunset" aria-labelledby="up">
+  <div class="wrap side">
+    <div class="say"><h2 id="up">Uploads that hold up on weak Wi-Fi</h2><p>Upario sends data in a way that copes better when a connection keeps losing bits of it.</p></div>
+    <div class="speed" role="img" aria-label="Upload speed on a weak connection: Upario 17.5 megabits a second, the usual method 4">
+      <div><span>Upario</span><i style="--n:1"></i><b>17.5 Mbit/s</b></div>
+      <div><span>Usual method</span><i style="--n:.229"></i><b>4 Mbit/s</b></div>
+      <p>Measured on a simulated 20 Mbit/s line that loses 1% of its data. On a clean line both are about the same, and nothing goes faster than your internet plan.</p>
+    </div>
+  </div>
+</section>
+
+<section class="night" id="install">
+  <div class="wrap">
+    <div class="mid"><h2>Three steps to Upario</h2><p>You need a Windows 10 or 11 PC for the download. It can go on that PC, or on another one with a USB stick.</p></div>
+    <ol>
+      <li><h3>Download Upario Setup</h3><p>It is one file of about 1.1 GB. Open it like any other program.</p></li>
+      <li><h3>Choose where it goes</h3><p>Install on this computer, with no USB stick needed. Or make a stick of 2 GB or more for another one.</p></li>
+      <li><h3>Restart and follow the installer</h3><p>It opens by itself and asks before it erases anything. You can replace Windows or keep it too.</p></li>
+    </ol>
+    <div class="get">
+      <div><p class="soon" id="dl"><b>The download opens soon.</b> Until then you can try the desktop in your browser.</p><a class="btn sunny" href="/try/">Try it in your browser</a></div>
+      <dl><div><dt>Processor</dt><dd>64-bit Intel or AMD</dd></div><div><dt>Memory</dt><dd>2 GB or more</dd></div><div><dt>Free space</dt><dd>12 GB or more</dd></div><div><dt>Secure Boot</dt><dd>Can stay on</dd></div></dl>
+    </div>
+    <p class="careful"><b>Copy your files somewhere safe first.</b> Replacing Windows deletes everything on that disk.</p>
+  </div>
+</section>
+
+<section class="wrap license" id="license">
+  <div class="say"><h2>Try it first, then buy a license key</h2><p>Every feature works during the trial. After that, a key keeps new versions coming.</p></div>
+  <div class="card">
+    <p class="price" id="price">Price coming soon</p>
+    <p id="trial">14 days free on every new computer</p>
+    <a class="btn" id="buy" hidden>Buy a license key</a>
+    <ul class="ticks"><li>New versions of Upario as they come out</li><li>Type the key in once, under Settings, then Licence</li></ul>
+  </div>
+  <div class="card plain"><h3>If you never buy a key</h3><ul class="ticks"><li>Your computer keeps working</li><li>Your files stay yours</li><li>Security fixes still arrive</li><li>Only new versions of Upario stop</li></ul></div>
+</section>
+
+<section class="wrap faq" aria-labelledby="q">
+  <h2 id="q">Good to know</h2>
+  <div>
+  <details open><summary>Is Upario finished?</summary><p>Not yet. It is a preview. It has been tested on simulated computers, with and without Secure Boot, but not on many real ones. Try it on a spare PC first.</p></details>
+  <details><summary>Will it erase my files?</summary><p>Only if you choose to replace Windows, and it asks first. If you keep Windows beside it, your files stay where they are. Make a copy before you start either way.</p></details>
+  <details><summary>Can I run my Windows programs?</summary><p>Many 64-bit programs open, but not all of them. Look in App Depot first, because a lot of well-known programs have a version made for this kind of system.</p></details>
+  <details><summary>What is it built on?</summary><p>Debian Linux, a free system that people have worked on since 1993. The desktop, icons, apps and games on top of it are Upario's own.</p></details>
+  <details><summary>Is this Windows?</summary><p>No. Upario is a separate product. It is not made or approved by Microsoft.</p></details>
+  </div>
+</section>
+</main>
+
+<footer>
+  <svg viewBox="0 0 1600 160" preserveAspectRatio="none" aria-hidden="true"><path fill="#142bbd" d="M0 90C300 0 560 20 800 80C1090 150 1340 110 1600 10V160H0Z"/><path fill="#0a1550" d="M0 130C260 60 560 60 860 120C1140 170 1390 140 1600 70V160H0Z"/></svg>
+  <div class="foot"><div class="wrap">
+    <a class="logo" href="/" aria-label="Upario, back to the top"><img src="/icon.svg" alt="" width="34" height="34"><span>upario</span></a>
+    <nav aria-label="More"><a href="/try/">Try the desktop</a><a href="/office/">Upario Office</a><a href="#install">Install</a><a href="#license">License</a></nav>
+    <p>Microsoft, Windows, Word, Excel and PowerPoint are trademarks of Microsoft. Other names belong to their makers.</p>
+  </div></div>
+</footer>
+<script src="/site.js"></script>
+</body>
+</html>
