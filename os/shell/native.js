@@ -29,8 +29,8 @@ Object.assign(APPS,{
   shot:{t:'Screenshot',d:'Capture the screen',prog:'xfce4-screenshooter.desktop'},
   setup:{t:'Install Upario',d:'Put Upario on this computer',prog:'updraft-install.desktop'}});
 for(const k of ['lift','identity','desk'])delete APPS[k];
-ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','guard','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','activity','drift','tide','ridge',...MORE);
-PIN.splice(0,PIN.length,'files','web','settings','store','games','notes','calendar');
+ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','share','guard','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','activity','drift','tide','ridge',...MORE);
+PIN.splice(0,PIN.length,'files','web','settings','store','share','games','notes','calendar');
 CORE.splice(0,CORE.length,'settings','store','activity');APPS.activity.c='tools';
 APPS.notes.d='Quick notes, saved as you type';
 usable=k=>!!APPS[k]&&!S.off.includes(k)&&(!APPS[k].add||S.on.includes(k))&&(k!=='setup'||INFO.live)&&(!APPS[k].prog||programs.some(p=>p.id===APPS[k].prog));
@@ -104,7 +104,7 @@ $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)retur
 /* Only the visible parts of the overlay take clicks. With a panel open the whole screen does, so a press outside closes it. */
 let shapeT=0,shapeWas='';
 const shape=()=>{cancelAnimationFrame(shapeT);shapeT=requestAnimationFrame(()=>{const any=['#launch','#quick','#ctx','#pick'].some(q=>!$(q).hidden)||$('#over').firstChild;
-  const r=any?[[0,0,innerWidth,innerHeight]]:['#rail','#pill','#note','#gdask',...document.querySelectorAll('.toast')].map(q=>typeof q==='string'?$(q):q).filter(n=>n&&!n.hidden).map(n=>{const b=n.getBoundingClientRect();return[Math.floor(b.x),Math.floor(b.y),Math.ceil(b.width)+1,Math.ceil(b.height)+1]}),s=JSON.stringify(r);
+  const r=any?[[0,0,innerWidth,innerHeight]]:['#rail','#pill','#note','#gdask','#shask',...document.querySelectorAll('.toast')].map(q=>typeof q==='string'?$(q):q).filter(n=>n&&!n.hidden).map(n=>{const b=n.getBoundingClientRect();return[Math.floor(b.x),Math.floor(b.y),Math.ceil(b.width)+1,Math.ceil(b.height)+1]}),s=JSON.stringify(r);
   if(s!==shapeWas){shapeWas=s;call('shape',r)}})};
 new MutationObserver(shape).observe($('#toasts'),{childList:true});new MutationObserver(shape).observe($('#over'),{childList:true});new ResizeObserver(shape).observe($('#pill'));addEventListener('resize',shape);
 
@@ -160,6 +160,7 @@ const fromSystem=m=>{const w=wins.get(m.id);
   if(m.ev==='toggle'){const q=m.what==='launcher'?'#launch':'#quick',was=m.what!=='none'&&$(q).hidden;hide();if(was)m.what==='launcher'?launch():quick()}
   if(m.ev==='notify')toast(m.title||m.app,m.text||'');
   if(m.ev==='guard')GUARD.told(m.m);
+  if(m.ev==='share')SHARE.told(m.m);
   if(m.ev==='progress')onProgress(m)};
 window.fromSystem=fromSystem;
 

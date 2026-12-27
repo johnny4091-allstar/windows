@@ -1,0 +1,9 @@
+#!/usr/bin/python3 -I
+"""Send to a phone, from the menu of Files: hands the files over to the desktop, which shows them in Share."""
+import sys
+from gi.repository import Gio, GLib
+
+files = [f.get_path() for f in (Gio.File.new_for_commandline_arg(a) for a in sys.argv[1:]) if f.get_path()]
+if files:
+    Gio.bus_get_sync(Gio.BusType.SESSION).call_sync("os.updraft.Shell", "/os/updraft/Shell", "org.freedesktop.Application", "ActivateAction",
+                                                    GLib.Variant("(sava{sv})", ("share", [GLib.Variant("as", files)], {})), None, 0, 5000)

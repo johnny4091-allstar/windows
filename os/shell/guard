@@ -24,11 +24,12 @@ NUMBER, YES, NO = 77, 0x55000000, 0x56000000
 PEOPLE = range(1000, 60000)
 HOME4 = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }"
 HOME6 = "{ fe80::/10, fc00::/7 }"
+SHARING = "{ 53317, 53318 }"  # /usr/lib/updraft/share: the page for phones, and Android's Share menu
 NEAR = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32", "fe80::/10", "fc00::/7", "ff00::/8")]
 TUNNELS = ("upvpn*", "wg*", "tun*", "tap*", "ppp*", "nm-xfrm*")
 WHAT = {21: "File server", 22: "Sign in from afar", 23: "Sign in from afar", 25: "Mail", 53: "Address book", 80: "Web page", 110: "Mail", 135: "Windows services", 137: "Shared folders", 138: "Shared folders", 139: "Shared folders", 143: "Mail", 443: "Web page",
         445: "Shared folders", 554: "Camera", 631: "Printer", 1433: "Database", 1900: "Find devices", 3306: "Database", 3389: "Remote desktop", 5060: "Phone calls", 5353: "Find devices", 5432: "Database", 5555: "Android phone", 5900: "Remote desktop", 6379: "Database", 8080: "Web page", 8443: "Web page", 9200: "Database", 27017: "Database"}
-FRESH = {"on": True, "ask": True, "cut": False, "kill": True, "strangers": True, "vboot": False, "print": True, "places": None, "doors": [], "apps": {}, "vpn": "", "wanted": "", "day": "", "used": {}, "stopped": 0, "log": [], "boot": "", "next": 1, "numbers": {}}
+FRESH = {"on": True, "ask": True, "cut": False, "kill": True, "strangers": True, "vboot": False, "print": True, "share": False, "places": None, "doors": [], "apps": {}, "vpn": "", "wanted": "", "day": "", "used": {}, "stopped": 0, "log": [], "boot": "", "next": 1, "numbers": {}}
 
 
 def out(*cmd, stdin=None, timeout=20):
@@ -239,20 +240,23 @@ def addresses(hosts):
 def look():
     """Everything about the networks at once. It runs beside the main loop, because NetworkManager can take its time."""
     split = lambda l: [re.sub(r"\\(.)", r"\1", x) for x in re.split(r"(?<!\\):", l)]
-    nets, on = [], []
+    nets, on, own = [], [], []
     for l in out("nmcli", "-t", "-f", "UUID,TYPE,DEVICE,STATE,NAME", "connection", "show", "--active")[1].splitlines():
         uuid, kind, dev, state, name = (split(l) + [""] * 5)[:5]
         if kind in ("vpn", "wireguard"):
             on += [uuid] if state == "activated" else []
         elif kind in ("802-11-wireless", "802-3-ethernet", "gsm", "bluetooth") and state == "activated" and dev:
             wifi = kind == "802-11-wireless"
+            if wifi and out("nmcli", "-g", "802-11-wireless.mode", "connection", "show", uuid)[1].strip() == "ap":
+                own.append(dev)  # the Wi-Fi this computer made for sharing with a phone
+                continue
             safe = not wifi or bool(out("nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", uuid)[1].strip())
             nets.append({"uuid": uuid, "name": name, "dev": dev, "wifi": wifi, "safe": safe})
     saved = [split(l) for l in out("nmcli", "-t", "-f", "UUID,TYPE,DBUS-PATH,NAME", "connection", "show")[1].splitlines()]
     vpns = [v for l in saved if len(l) > 2 and l[1] in ("vpn", "wireguard") and (v := vpn_of(l[2]))]
     # Some VPNs do not say where to look up names. Then the network here has to answer that, or nothing would be found.
     nodns = [u for u in on if not out("nmcli", "-g", "IP4.DNS,IP6.DNS", "connection", "show", "--active", "uuid", u)[1].strip()]
-    return {"nets": nets, "on": on, "nodns": nodns, "vpns": sorted(vpns, key=lambda v: v["name"].lower()), "saved": [l[0] for l in saved if l[1] in ("802-11-wireless", "802-3-ethernet")], "online": out("nmcli", "-t", "networking", "connectivity")[1].strip()}
+    return {"nets": nets, "own": own, "on": on, "nodns": nodns, "vpns": sorted(vpns, key=lambda v: v["name"].lower()), "saved": [l[0] for l in saved if l[1] in ("802-11-wireless", "802-3-ethernet")], "online": out("nmcli", "-t", "networking", "connectivity")[1].strip()}
 
 
 # ---------- the firewall ----------
@@ -265,7 +269,7 @@ class Guard:
             self.s.update(boot=boot, next=1, numbers={}, wanted=self.s["vpn"] if self.s["vboot"] else "")
         self.numbers = {int(n): a for n, a in self.s["numbers"].items()}
         self.of = {a: n for n, a in sorted(self.numbers.items())}
-        self.net = {"nets": [], "on": [], "nodns": [], "vpns": [], "saved": [], "online": ""}
+        self.net = {"nets": [], "own": [], "on": [], "nodns": [], "vpns": [], "saved": [], "online": ""}
         self.servers, self.asks, self.waiting, self.clients, self.jobs = {}, collections.OrderedDict(), {}, {}, []
         self.counted, self.knocks, self.told, self.dirty, self.looking, self.again, self.settled = {}, {}, 0, False, False, False, 0
         self.busy, self.dropped, self.tries, self.tried, self.error, self.vpnerror = "", False, 0, "", "", ""
@@ -313,7 +317,7 @@ class Guard:
             if d["on"]:
                 for proto in ("tcp", "udp") if d["proto"] == "both" else (d["proto"],):
                     doors[proto].append(str(d["p"]))
-        ports = [f"{proto} dport {{ {', '.join(sorted(set(p), key=int))} }}" for proto, p in doors.items()] + (["udp dport 5353"] if s["print"] else []) + ["icmp type echo-request"]
+        ports = [f"{proto} dport {{ {', '.join(sorted(set(p), key=int))} }}" for proto, p in doors.items()] + (["udp dport 5353"] if s["print"] or s["share"] else []) + ([f"tcp dport {SHARING}"] if s["share"] else []) + ["icmp type echo-request"]
         neighbours = "icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-router-solicit, mld-listener-query, mld-listener-report, mld-listener-done }"
         gate, gatein = [], []
         if s["cut"]:
@@ -324,7 +328,7 @@ class Guard:
             v = self.vpn(s["wanted"])
             there = self.servers.get(s["wanted"], [])
             by = [[a for a in there if ":" not in a], [a for a in there if ":" in a]]
-            gate = [f'oifname "{t}" return' for t in TUNNELS] + ([f'oifname "{v["iface"]}" return'] if v and v["iface"] else []) + [
+            gate = [f'oifname "{t}" return' for t in TUNNELS] + ([f"oifname {json.dumps(d)} return" for d in self.net["own"]] if s["share"] else []) + ([f'oifname "{v["iface"]}" return'] if v and v["iface"] else []) + [
                 f"meta l4proto ipv6-icmp {neighbours} return", "udp dport { 67, 547 } return",
                 *([f"ip daddr {{ {', '.join(by[0])} }} return"] if by[0] else []), *([f"ip6 daddr {{ {', '.join(by[1])} }} return"] if by[1] else []),
                 f"meta mark != 0 meta mark & 0xfc000000 != {YES & 0xfc000000:#x} return",  # WireGuard's own packets
@@ -347,6 +351,7 @@ class Guard:
                 # Virtual computers and containers on this computer get their address and names from it.
                 *[f'iifname "{i}" th dport {{ 53, 67 }} accept' for i in ("virbr*", "docker*", "podman*", "lxc*", "waydroid*", "br-*")],
                 *([inside + "jump doors"] if inside else []),
+                *([f"iifname {json.dumps(d)} {p} accept" for d in self.net["own"] for p in ("udp dport { 53, 67, 5353 }", "tcp dport 53", f"tcp dport {SHARING}", "icmp type echo-request")] if s["share"] else []),
                 "fib daddr type { broadcast, multicast, anycast } drop", "tcp flags & (fin | syn | rst | ack) != syn drop", "udp sport { 53, 123, 443 } drop",
                 f"limit rate 20/second burst 40 packets log group {NUMBER} snaplen 96", "drop"] if on else []),
             "out": ["type filter hook output priority filter + 10; policy accept;", 'oifname "lo" accept', "jump gate", "ct state established,related goto live"] + ([
@@ -659,7 +664,7 @@ class Guard:
         self.count()
         s, first = self.s, next(iter(self.net["nets"]), None)
         v = self.vpn(s["wanted"])
-        return {**{k: s[k] for k in ("on", "ask", "cut", "kill", "strangers", "vboot", "print", "stopped")}, "error": self.error,
+        return {**{k: s[k] for k in ("on", "ask", "cut", "kill", "strangers", "vboot", "print", "share", "stopped")}, "error": self.error,
                 "place": "none" if not first else "home" if self.is_home(first["uuid"]) else "pub", "net": first and {"name": first["name"], "uuid": first["uuid"], "wifi": first["wifi"]},
                 "log": s["log"][:60], "apps": sorted(({"id": i, "used": s["used"].get(i, 0), **a} for i, a in s["apps"].items()), key=lambda a: (-a["used"], a["name"].lower())), "doors": s["doors"],
                 "vpns": [{k: x[k] for k in ("uuid", "name", "kind", "full")} | {"server": ", ".join(x["servers"][:2]), "on": x["uuid"] in self.net["on"], "busy": x["uuid"] == self.busy} for x in self.net["vpns"]],
@@ -771,7 +776,7 @@ class Guard:
             first = next(iter(self.net["nets"]), None)
             if value not in ("home", "pub", "cut") or not first and value != "cut":
                 raise No("Connect to a network first.")
-        elif key not in ("on", "ask", "kill", "strangers", "vboot", "print") or not isinstance(value, bool):
+        elif key not in ("on", "ask", "kill", "strangers", "vboot", "print", "share") or not isinstance(value, bool):
             raise No("Unknown setting.")
 
         def then():
