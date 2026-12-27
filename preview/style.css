@@ -327,7 +327,8 @@ input[type=color]{width:100%;height:44px;padding:4px;border:1.5px solid var(--li
 .tablet .set nav button{min-height:46px}.tablet .win>header{height:56px}.tablet .win>header button{width:46px;height:46px}.tablet .rail .app svg{transform:scale(1.08)}
 /* Protection: firewall, VPN and the locked key */
 .gdpic{position:relative;background:var(--sunk);border-radius:14px}.gdpic svg{display:block;width:100%;height:auto}.gdpic span{position:absolute;bottom:9px;transform:translateX(-50%);font-weight:600;font-size:14px;white-space:nowrap}.gdpic:has(span){padding-bottom:26px}
-.gdflow{animation:gdf 1s linear infinite}.gdflow.fast{animation-duration:.6s}@keyframes gdf{to{stroke-dashoffset:-26}}.calm .gdflow{animation:none}
+/* The lines move for a moment and then rest, so the drawing costs no battery. */
+.gdflow{animation:gdf 1s linear 4}.gdflow.fast{animation:gdf .6s linear 7}@keyframes gdf{to{stroke-dashoffset:-26}}.calm .gdflow{animation:none}
 .gdok{font-style:normal;color:light-dark(#11734a,#5fd3a0);display:inline-flex;align-items:center;min-height:32px}.gdok svg{width:19px;height:19px;stroke-width:2.200}
 .gdno{display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:center;background:light-dark(#ffe4da,#47200f);border-radius:12px;padding:14px}.gdno svg{width:44px;height:44px;padding:10px;border-radius:12px;background:#e2502f;color:#fff}
 .gdon{display:inline-flex}.gdon.on,.gdon.vpn{color:var(--at)}.gdon.bad{color:light-dark(#c4321a,#ff9b80)}

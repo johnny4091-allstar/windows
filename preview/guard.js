@@ -54,8 +54,11 @@ const VIEW={
  ${d.vpns.length?`<div class="gdt">${d.vpns.map((x,i)=>{const on=v.on&&v.uuid===x.uuid,b=v.busy===x.uuid;return`<div><i class="gdl vp">${g('lock')}</i><span><b>${esc(x.name)}</b><small>${esc(x.kind)}${x.server?', '+esc(x.server):''}</small></span><span class="row">${P.sure===x.uuid?B('vdrop:'+i,'Yes, remove','p')+B('vkeep','Keep it'):(on||b?'':B('vsure:'+i,'Remove'))+B(on?'vpn:':'vpn:'+x.uuid,b?'Connecting':on?'Disconnect':'Connect',on?'':'p',busy?'disabled':'')}</span></div>`}).join('')}</div>`:''}
  ${P.form&&FORMS[P.form.k]?FORMS[P.form.k]():`<div><h4>Add a VPN</h4><div class="cards" style="margin-top:8px"><label class="gdcard" for="gdfile" tabindex="0" role="button">${g('log')}<b>Open a file</b><small>.conf or .ovpn</small></label><input type="file" id="gdfile" accept=".conf,.ovpn,.txt" hidden><button data-gd="form:scan">${g('code')}<b>Scan a code</b><small>Camera or picture</small></button><button data-gd="form:type">${g('kbd')}<b>Type it in</b><small>Server and login</small></button></div></div>`}
  <div class="group">${line('Block the internet if the VPN drops','So nothing goes out without it','kill')}${line('Turn on by itself on Wi-Fi that is not home','Uses the VPN you used last','strangers')}${line('Turn on when the computer starts','','vboot')}</div>${soft('Upario connects to a VPN you have: from a VPN company, from work or from your own router. It does not sell one.')}`}};
+const page=()=>`<div class="set gd"><nav>${PAGES.map(([k,t])=>`<button data-gd="go:${k}" aria-current="${P.at===k}">${t}</button>`).join('')}</nav><main>${P.off?`<h3>Protection</h3><div class="box"><p>${esc(P.off)}</p></div>`:(D().error?`<div class="gdno">${g('shield')}<div><b>${esc(D().error)}</b><p>Restart the computer. If this stays, look for updates.</p></div></div>`:'')+VIEW[P.at]()}</main></div>`;
+/* A page must not change under a finger that is just pressing a button, or the press gets lost. */
+let down=0;const feel=b=>{if(b.gdf)return;b.gdf=1;b.addEventListener('pointerdown',()=>{down=Date.now()},true);b.addEventListener('pointerup',()=>{down=Date.now()-500},true)};
 APPS.guard={t:'Protection',w:880,h:720,d:'Firewall and VPN',draw(b,w){if(VIEW[w.arg])P.at=w.arg;w.arg=undefined;P.opened?.(P.at);w.gone=()=>P.opened?.('');
- b.innerHTML=`<div class="set gd"><nav>${PAGES.map(([k,t])=>`<button data-gd="go:${k}" aria-current="${P.at===k}">${t}</button>`).join('')}</nav><main>${P.off?`<h3>Protection</h3><div class="box"><p>${esc(P.off)}</p></div>`:(D().error?`<div class="gdno">${g('shield')}<div><b>${esc(D().error)}</b><p>Restart the computer. If this stays, look for updates.</p></div></div>`:'')+VIEW[P.at]()}</main></div>`;
+ feel(b);b.innerHTML=w.gdh=page();
  const cur=$('nav [aria-current=true]',b),nav=$('nav',b);if(cur&&nav.scrollWidth>nav.clientWidth)nav.scrollLeft=cur.offsetLeft-60;
  b.onclick=e=>{const a=e.target.closest('[data-gd]')?.dataset.gd;if(a)press(a,b)};
  b.querySelectorAll('[data-gs]').forEach(s=>s.onchange=()=>{const a=D().apps[s.dataset.gs];s.blur();P.run('app','app',a.id,s.value)});
@@ -68,7 +71,9 @@ P.shrink=f=>shrink(f,1600);
 /* ---------- what the buttons do ---------- */
 P.draw=()=>redraw('guard');
 /* Something changed by itself. A page somebody is typing in is left alone until they are done. */
-P.changed=()=>{S.guard={...D(),vpnon:!!V().uuid};statusBar();const w=wins.get('guard'),a=w?.body.ownerDocument.activeElement;if(!(w&&a&&w.body.contains(a)&&/INPUT|SELECT|TEXTAREA/.test(a.tagName)))P.draw();if(wins.get('settings')?.arg==='guard')redraw('settings');if(!$('#quick').hidden)quick();P.question()};
+P.changed=()=>{S.guard={...D(),vpnon:!!V().uuid};statusBar();P.question();if(Date.now()-down<600){clearTimeout(later);later=setTimeout(P.changed,300);return}
+ const w=wins.get('guard'),s=wins.get('settings'),a=w?.body.ownerDocument.activeElement;if(w&&!(a&&w.body.contains(a)&&/INPUT|SELECT|TEXTAREA/.test(a.tagName))&&w.gdh!==page())P.draw();
+ if(s?.arg==='guard'&&s.gdh!==VIEWS.guard())redraw('settings');if(!$('#quick').hidden)quick()};let later=0;
 /* Ask for a change. The new state comes back with the answer. */
 P.run=async(busy,op,...a)=>{if(P.busy)return null;P.busy=busy;P.bad='';P.draw();let ok=null;try{const r=await P.do(op,...a);if(r&&r.vpns)P.d=r;ok=r??true}catch(e){if(P.form||op==='door')P.bad=e.message;else toast('That did not work',e.message);await P.load?.()}P.busy='';P.changed();P.draw();return ok};
 const form=k=>{P.form=k?{k}:null;P.typed={};P.bad='';P.look?.(false)};
@@ -102,7 +107,7 @@ VIEWS.guard=()=>{const d=D(),v=V();return P.off?`<h3>Firewall and VPN</h3><p>${e
 {const n=PARTS.note;PARTS.note=i=>i==='guard'?V().on?'VPN is on':short()==='On'?'You are protected':short():n(i)}
 {const f=PARTS.fit;PARTS.fit=()=>{f();const w=TOG.findIndex(x=>x[0]==='air');TOG.splice(w<0?TOG.length:w,0,['guard.on','Firewall','shield',short],['guard.vpnon','VPN','lock',()=>{const v=V();return v.busy?'One moment':v.on?v.name:v.dropped?'Dropped':D().vpns.length?'Off':'Add one'}]);S.guard={...D(),vpnon:!!V().uuid}}}
 {const s=setting;setting=(p,v)=>{if(!p.startsWith('guard.'))return s(p,v);const d=D(),k=p.slice(6);if(k!=='vpnon')return void flip(k,v);if(!v)return void connectVpn('');const x=d.vpns.find(x=>x.uuid===V().last)||(d.vpns.length===1?d.vpns[0]:null);if(x)return void connectVpn(x.uuid);hide();openApp('guard','vpn')}}
-{const s=APPS.settings.draw;APPS.settings.draw=(b,w)=>{s(b,w);const c=b.onclick;b.onclick=e=>{const t=e.target.closest('[data-guard],[data-lic]');if(!t)return c(e);t.dataset.guard?openApp('guard',t.dataset.guard):LICENCE.press(t.dataset.lic)}}}
+{const s=APPS.settings.draw;APPS.settings.draw=(b,w)=>{s(b,w);feel(b);if(w.arg==='guard')w.gdh=VIEWS.guard();const c=b.onclick;b.onclick=e=>{const t=e.target.closest('[data-guard],[data-lic]');if(!t)return c(e);t.dataset.guard?openApp('guard',t.dataset.guard):LICENCE.press(t.dataset.lic)}}}
 {const s=statusBar;statusBar=()=>{s();const p=$('#pill'),d=D(),v=V(),k=P.off||!d.on||d.error||v.dropped?'bad':v.on?'vpn':'on',x=$('.gdon',p);if(x?.dataset.k===k)return;x?.remove();p.insertAdjacentHTML('afterbegin',`<span class="gdon ${k}" data-k="${k}" title="${{bad:v.dropped?'The VPN dropped':'You are not protected',vpn:'VPN is on',on:'The firewall is on'}[k]}">${g(k==='vpn'?'lock':'shield')}</span>`);tray()}}
 
 /* What the firewall says by itself. */

@@ -57,6 +57,16 @@ The special keys for sound, brightness and the touchpad show what they did, and 
 
 <img src="docs/images/parts.png" alt="Settings showing a picture of a laptop with its parts named, beside the quick panel">
 
+### A firewall of its own
+
+Upario's own firewall watches every connection from the moment the computer starts. Nobody can come in without being let in, and a new app has to ask before it goes online for the first time.
+
+- **At home or in public:** printers and computers at home can find this one. On other networks nobody sees it.
+- **Every app has a switch:** the internet, the home network only, or nothing.
+- **VPN:** open the file from a VPN company, scan the code from a router, or type in the login from work. If the VPN drops, the internet waits until it is back.
+
+<img src="docs/images/protection.png" alt="Protection with the firewall between the computer and the internet, beside an app that asks to go online">
+
 ### App Depot
 
 One place to add almost 400 apps, games and add-ons. Whatever is added appears on the desktop and in the launcher at once, with its own logo.
@@ -94,15 +104,16 @@ It helps most on weak Wi-Fi and over long distances. It cannot go faster than th
 
 When you release a new version, every Upario computer offers it and installs it with one click. Security fixes from Debian install by themselves every day. [How updates travel](os/README.md#how-computers-get-a-new-version)
 
-License keys decide who gets new versions once the 14-day trial ends. Without a key, the computer, its files and security fixes keep working. [Make and manage keys](os/README.md#license-keys)
+License keys decide who gets new versions once the 14-day trial ends. Each key locks itself to one computer, and the buyer can move it to a new one. Without a key, the computer, its files and security fixes keep working. [Make and manage keys](os/README.md#license-keys)
 
 ## Project status
 
-Version 0.6.0 is a preview. Until version 0.4.0 the system was called Updraft.
+Version 0.7.0 is a preview. Until version 0.4.0 the system was called Updraft.
 
 - **Tested on simulated computers:** installing, starting and signing in on UEFI, Secure Boot and older BIOS computers, the USB stick, and updates.
 - **Tested in App Depot:** adding, opening and removing programs from both sources, and a program made for Windows. Not every one of the 340 has been opened.
 - **Tested with stand-ins:** the pages for a laptop, a folding laptop and a gaming PC, a virtual fingerprint reader and a virtual printer. The NVIDIA driver was installed and built, but never ran on a real card.
+- **Tested with real packets:** the firewall, and WireGuard and OpenVPN connections, in a virtual PC with its own servers. No VPN company's service has been tried yet.
 - **Not tested yet:** Upario Setup on real Windows, keeping Windows beside Upario, and real Wi-Fi, battery, sleep, camera, touch, fingerprint and graphics hardware.
 
 ## In this repository
