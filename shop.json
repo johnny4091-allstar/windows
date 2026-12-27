@@ -2,5 +2,6 @@
  "keys": true,
  "trial": 14,
  "price": "",
- "url": ""
+ "url": "",
+ "from": "https://upario.netlify.app/api/keys"
 }

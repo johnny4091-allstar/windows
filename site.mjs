@@ -21,12 +21,21 @@ const releases = JSON.parse(readFileSync('releases.json', 'utf8')).sort(newer).m
   return {version: r.version, title: r.title, notes: r.notes, at: r.at, package: {file, sha256: sha(readFileSync(file)).toString('hex')}};
 });
 const now = releases[0]; // missing until the first release: the site then only offers its key
-// shop.json: keys (whether new versions need a licence key once the trial is over), trial (days), price and url (where to buy one).
+// shop.json: keys (whether new versions need a licence key once the trial is over), trial (days), price and url (where to buy one), from (the website that has the keys).
 const read = (f, other) => existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : other;
-const shop = {keys: false, price: '', url: '', trial: 14, ...read('shop.json', {})};
-if (typeof shop.keys !== 'boolean' || !Number.isInteger(shop.trial) || shop.trial < 0 || (shop.url && !/^https:\/\/\S+$/.test(shop.url))) throw new Error('shop.json is not right.');
+const {from, ...own} = read('shop.json', {}), shop = {keys: false, price: '', url: '', trial: 14, ...own};
+let active = read('keys.json', []).filter(k => k.on).map(k => k.id);
+// With "from" in shop.json, the website's admin page holds the keys, the price and the trial. Without an answer nothing is built, so computers keep the list they have.
+if (from) {
+  if (!/^https:\/\/[\w.-]+\/api\/keys$/.test(from) && !process.env.TEST_FROM) throw new Error('"from" in shop.json is not right.');
+  const ask = async tries => {try {const r = await fetch(from, {cache: 'no-store', signal: AbortSignal.timeout(20000)}); if (!r.ok) throw new Error('it answered ' + r.status); return await r.json()} catch (e) {if (tries < 2) throw new Error(`The website did not give the list of keys: ${e.message}`); await new Promise(y => setTimeout(y, 5000)); return ask(tries - 1)}};
+  const web = await ask(process.env.TEST_FROM ? 1 : 6); active = web.active;
+  if (!Array.isArray(active) || !active.every(i => /^[0-9a-f]{64}$/.test(i)) || !web.shop) throw new Error('The list of keys from the website is not right.');
+  for (const k of ['price', 'url', 'trial']) shop[k] = web.shop[k];
+}
+if (typeof shop.keys !== 'boolean' || !Number.isInteger(shop.trial) || shop.trial < 0 || shop.trial > 365 || typeof shop.price !== 'string' || typeof shop.url !== 'string' || (shop.url && !/^https:\/\/\S+$/.test(shop.url))) throw new Error('The shop settings are not right.');
 signed('updates.json', {store: shop, releases, at: now?.at || ''});
-signed('licences.json', {at: now?.at || '', active: read('keys.json', []).filter(k => k.on).map(k => k.id).sort()});
+signed('licences.json', {at: now?.at || '', active: [...active].sort()});
 put('key.txt', pub + '\n');
 
 // For computers whose Upario does not know this address yet. It is one function, so a broken download runs nothing.
