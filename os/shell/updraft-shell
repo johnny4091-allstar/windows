@@ -472,12 +472,21 @@ class Shell(Gtk.Application):
             subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "toolkit-accessibility", "true"])
             a, foot = self.area, self.room if self.side == "bottom" else 12
             w, h = min(1100, a.width - 24), min(330, a.height * 2 // 5)
-            self.board = subprocess.Popen(["onboard", "-s", f"{w}x{h}", "-x", str(a.x + (a.width - w) // 2), "-y", str(a.y + a.height - h - foot)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # It goes where it was last time, so that is where its place is written. Its own options for that can come too late.
+            place = {"x": a.x + (a.width - w) // 2, "y": a.y + a.height - h - foot, "width": w, "height": h}
+            for k, v in place.items():
+                subprocess.run(["gsettings", "set", "org.onboard.window." + ("landscape" if a.width > a.height else "portrait"), k, str(v)])
+            self.board = subprocess.Popen(["onboard"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if show and self.board:
-            for _ in range(20):
-                if not subprocess.run(["busctl", "--user", "call", "org.onboard.Onboard", "/org/onboard/Onboard/Keyboard", "org.onboard.Onboard.Keyboard", "Show"], capture_output=True).returncode:
+            ask = lambda *a: subprocess.run(["busctl", "--user", a[0], "org.onboard.Onboard", "/org/onboard/Onboard/Keyboard", "org.onboard.Onboard.Keyboard", a[1]], capture_output=True, text=True).stdout
+            seen = 0
+            for _ in range(40):  # while it starts it answers already, and then hides once more
+                seen = seen + 1 if "true" in ask("get-property", "Visible") else 0
+                if seen > 2:
                     break
-                time.sleep(.25)
+                if not seen:
+                    ask("call", "Show")
+                time.sleep(.3)
         return bool(self.board)
 
     working = 0

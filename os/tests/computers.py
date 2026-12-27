@@ -136,7 +136,7 @@ def build(name, folder):
     # Each stand-in notes how it was called, so a test can see what the desktop asked for.
     for prog, answer in {"xrandr": c["xrandr"], "pw-dump": json.dumps(dump), "wpctl": "Volume: 0.70" if a["ins"] or a["outs"] else "", "busctl": profiles if c["modes"] else "", "xinput": "", "brightnessctl": "intel_backlight,backlight,500,60%,1000" if c.get("backlight") else "", "powerprofilesctl": "", "pkexec": ""}.items():
         put(bin_ / (prog + ".txt"), answer)
-        put(bin_ / prog, f'#!/bin/sh\necho "{prog} $*" >> "{root}/calls"\n' + (f'if [ "$1" = list ]; then cat "{bin_}/xinput-list.txt"; elif [ "$1" = list-props ]; then cat "{bin_}/xinput-$2.txt"; fi' if prog == "xinput" else f'case "$*" in --monitor*) exec sleep 1000;; esac\ncat "{bin_}/{prog}.txt"'))
+        put(bin_ / prog, f'#!/bin/sh\necho "{prog} $*" >> "{root}/calls"\n' + (f'if [ "$1" = list ]; then cat "{bin_}/xinput-list.txt"; elif [ "$1" = list-props ]; then cat "{bin_}/xinput-$2.txt"; fi' if prog == "xinput" else f'case "$*" in --monitor*) exec sleep 1000;; --user*) exec /usr/bin/{prog} "$@";; esac\ncat "{bin_}/{prog}.txt"'))
         (bin_ / prog).chmod(0o755)
     pads = [(n, i) for i, (n, _b, k, _s) in enumerate(c["input"]) if k.split()[0] in ("TOUCHPAD", "MOUSE", "TOUCHSCREEN", "POINTINGSTICK", "TABLET")]
     put(bin_ / "xinput-list.txt", "⎡ Virtual core pointer                    \tid=2\t[master pointer  (3)]\n" + "\n".join(f"⎜   ↳ {n:40}\tid={i + 10}\t[slave  pointer  (2)]" for n, i in pads))

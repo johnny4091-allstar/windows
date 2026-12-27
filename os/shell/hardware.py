@@ -113,7 +113,7 @@ def of_kind(l, *kinds):
 def mice(l, desktop):
     """Mice someone plugged in. Many touchpads also call themselves a mouse, on the I2C or PS/2 wires inside a laptop."""
     wires = ("0003", "0005", "0006") + (("0011",) if desktop else ())
-    return sorted({re.sub(r"\s+Mouse$", "", d["name"]) or "Mouse" for d in of_kind(l, "MOUSE") if d["bus"] in wires and not d["is"] & {"TOUCHPAD", "POINTINGSTICK", "TABLET", "JOYSTICK"} and "eyboard" not in d["name"]})
+    return sorted({re.sub(r"\s+Mouse$", "", d["name"]) or "Mouse" for d in of_kind(l, "MOUSE") if d["bus"] in wires and not d["is"] & {"TOUCHPAD", "TOUCHSCREEN", "POINTINGSTICK", "TABLET", "JOYSTICK"} and "eyboard" not in d["name"]})
 
 
 def pointers():
