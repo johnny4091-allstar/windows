@@ -45,6 +45,18 @@ Apps live on a taskbar at the bottom of the screen, between the launcher and the
 
 <img src="docs/images/trio.png" alt="The Tidelock game, the Upario launcher and the Ridge Claim game">
 
+### It knows your computer
+
+Settings opens with a picture of the computer and a list of every part Upario found in it. Each part gets the settings it needs, and what a computer does not have is not shown.
+
+- **Laptops:** touchpad, keyboard lights, camera with an off switch, fingerprint sign-in, battery care and what closing the lid does.
+- **Touchscreens and folding laptops:** tablet mode with bigger buttons, and a keyboard on the screen.
+- **At a desk:** second screens, faster refresh rates, speakers and headphones, printers, and the NVIDIA driver with one button.
+
+The special keys for sound, brightness and the touchpad show what they did, and the power button asks before it switches off.
+
+<img src="docs/images/parts.png" alt="Settings showing a picture of a laptop with its parts named, beside the quick panel">
+
 ### App Depot
 
 One place to add almost 400 apps, games and add-ons. Whatever is added appears on the desktop and in the launcher at once, with its own logo.
@@ -86,11 +98,12 @@ License keys decide who gets new versions once the 14-day trial ends. Without a 
 
 ## Project status
 
-Version 0.4.0 is a preview. Until this version the system was called Updraft.
+Version 0.6.0 is a preview. Until version 0.4.0 the system was called Updraft.
 
 - **Tested on simulated computers:** installing, starting and signing in on UEFI, Secure Boot and older BIOS computers, the USB stick, and updates.
 - **Tested in App Depot:** adding, opening and removing programs from both sources, and a program made for Windows. Not every one of the 340 has been opened.
-- **Not tested yet:** Upario Setup on real Windows, keeping Windows beside Upario, and real Wi-Fi, battery, sleep and graphics hardware.
+- **Tested with stand-ins:** the pages for a laptop, a folding laptop and a gaming PC, a virtual fingerprint reader and a virtual printer. The NVIDIA driver was installed and built, but never ran on a real card.
+- **Not tested yet:** Upario Setup on real Windows, keeping Windows beside Upario, and real Wi-Fi, battery, sleep, camera, touch, fingerprint and graphics hardware.
 
 ## In this repository
 
