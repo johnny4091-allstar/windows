@@ -67,13 +67,28 @@ You make and manage them on the admin page of the website: https://upario.netlif
 
 - **Make a key:** write who it is for, such as "Order 1001". Copy the key right away, because it is shown only once and the list only keeps its last 5 characters.
 - **Turn a key off or on:** use the switch beside it.
+- **See where it is used:** the list shows the computer a key is locked to, and how many others it was tried on.
+- **Free a key:** for a customer whose computer broke or was sold. The next computer that uses it gets the lock.
 - **Price and trial:** the price, the link to your shop and the length of the trial.
 
 The button "License keys" under Actions was the way to do this before the website. It now only points to the admin page.
 
 A buyer opens Settings, then Licence, and types the key in. It works once the admin page says that computers can see your latest changes, usually within a few minutes.
 
-What a key controls: new versions of Upario, once the trial is over. The computer, the files on it and security fixes keep working without one. One key works on any number of computers. If a key gets around, turn it off and give the buyer a new one.
+What a key controls: new versions of Upario, once the trial is over. The computer, the files on it and security fixes keep working without one. One key works on one computer.
+
+### How a key is locked
+
+From version 0.7.0, a key locks itself to the first computer it is typed on. That computer is recognised by four numbers: the serial number of its main board, the number of its start-up chip, the serial number of its disk and the hardware address (MAC) of its network chip.
+
+- **One part may change.** Three of the four have to match, so a new disk is fine. After two changes at once, free the key on the admin page.
+- **The numbers stay on the computer.** Only a scrambled fingerprint is sent, a different one for each key.
+- **Moving it:** the customer opens Settings, Licence, and chooses "Move to another computer". You do not have to do anything.
+- **Offline is fine.** The answer of the website is signed and kept on the computer. It asks again when it is online, so a key that you turn off or free stops within about a day.
+- **Keys from before** lock themselves to the first computer that updates to 0.7.0. Did one customer use a key on several computers? Give them more keys.
+- **Until the first release from 0.7.0 on,** keys work the old way, on any number of computers. The website has to be deployed before that release.
+
+`shell/computer` reads the numbers once at each start. Test all of it with `python3 os/tests/licence.py`.
 
 Names of buyers are kept on Netlify. A few from before the website are in `keys.json` on the branch `updates` and in `website/netlify/lib/start.json`, so do not make this repository public without removing them first, history included.
 
@@ -115,6 +130,24 @@ Programs from Debian get security fixes by themselves. Programs from Flathub upd
 - **Not there:** signing in with a face, and swiping with three fingers. Debian has no ready program for either.
 - **After an update**, programs that a new version needs are fetched in the background by `updraft-parts.timer`. List new ones under `Recommends` in `stages/deb.sh` and in `packages.list`, not under `Depends`. Otherwise a freshly installed computer refuses the update.
 
+## Firewall and VPN
+
+`shell/guard` is Upario's own firewall. It runs from before the first network connection and uses nftables, the filter inside Linux. Linux hands it the first packet of each new connection. It finds the app behind it and says yes or no, and everything after that stays inside Linux at full speed. A new connection waits about 2 ms for this.
+
+- **Coming in:** everything is refused, except doors that were opened for the home network.
+- **Going out:** the programs that come with Upario go through. Any other app waits until the person answers. Each app can have the internet, the home network only, or nothing.
+- **Nobody to ask:** right after signing in, a new app waits until the desktop is there. When nobody is signed in at the screen, it goes through, and the question comes the next time.
+- **Places:** each network is home or public. In a public place every door is closed. An open Wi-Fi is always public.
+- **VPN:** WireGuard, OpenVPN and work VPNs (IKEv2), from a file, a code to scan or typed in. While a VPN is meant to be on, nothing leaves the computer outside it.
+- **Password:** turning the firewall off or opening a door asks for an administrator's password.
+
+`shell/protect.py` is the side of the desktop and adds the VPNs. The pages are in `../preview/guard.js`.
+
+What it does not do: it is not a virus scanner. A harmful program that already runs as the person can try to go out through an app that is allowed, as with the firewall in Windows. Upario does not sell a VPN either. Customers bring one from a VPN company, from work or from their router.
+
+- **Test it** with `sudo python3 os/tests/guard.py`. It sends real packets through small networks inside your computer and takes about 20 seconds.
+- **Test it for real** in a virtual PC without a network card, started from the ISO: `python3 os/tests/inside.py`. This uses the real kernel, the real NetworkManager and real WireGuard and OpenVPN servers.
+
 ## Faster uploads
 
 Upario sends data with BBR, which is part of Linux, instead of the usual method. Measured between simulated machines on a 20 Mbit/s upload line with 40 ms delay:
@@ -133,7 +166,9 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `shell/updraft-shell` | The desktop program: windows, taskbar, launcher, notifications |
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
 | `shell/hardware.py` | Finds the parts of the computer and changes their settings. See above |
-| `shell/helper`, `shell/part`, `shell/password` | The only parts that run as administrator: updates, App Depot, parts of the computer, changing your password |
+| `shell/guard`, `shell/netfilter.py`, `shell/protect.py` | The firewall and VPNs. See above |
+| `shell/computer` | Works out the ID of the computer that a licence key is locked to |
+| `shell/helper`, `shell/part`, `shell/password` | The other parts that run as administrator: updates, App Depot, parts of the computer, changing your password |
 | `shell/wine` | Opens a Windows program with Wine, or asks which one |
 | `updates/` | The update site, the upload to it and the license keys. See above |
 | `programs/` | The programs in App Depot. See above |
@@ -143,7 +178,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `packages.list` | Everything installed from Debian |
 | `setup/` | Upario Setup, the Windows program customers download |
 | `stages/` | The build steps |
-| `tests/` | Made-up computers to test `hardware.py` with |
+| `tests/` | Made-up computers to test `hardware.py` with, and the checks for keys, the firewall and VPNs |
 
 ## The old name
 

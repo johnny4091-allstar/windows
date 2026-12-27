@@ -1,0 +1,83 @@
+#!/usr/bin/python3 -I
+"""Runs once at every start. It reads four numbers of this computer that only an administrator may read and writes a scrambled
+form of them to /run/updraft/computer.json. A licence key locks itself to these: the main board, the start-up chip, the disk
+Upario is on, and the network chip. The numbers themselves are written nowhere and never leave the computer."""
+import array, fcntl, glob, hashlib, json, os, re, socket, struct, subprocess, sys
+
+SYS, OUT = os.environ.get("UPDRAFT_SYS", "/sys"), os.environ.get("UPDRAFT_RUN", "/run/updraft")
+# What makers leave in these fields when they forget to fill them in.
+JUNK = re.compile(r"to be filled|default|none|not |^n/?a$|unknown|invalid|empty|oem|serial|asset|system|^0?123456789|^1234567|xxxx|^03000200-0400-0500-0006-000700080009$|^0*$|^f*$|^(.)\1*$", re.I)
+
+
+def read(path):
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return ""
+
+
+def real(value):
+    bare = re.sub(r"[^0-9a-zA-Z]", "", value)
+    return value if len(bare) >= 4 and not JUNK.search(value) and not JUNK.search(bare) else ""
+
+
+def disk():
+    """The disk under the system, also when it is locked or divided further."""
+    run = lambda *a: subprocess.run(a, capture_output=True, text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8"}).stdout
+    src = run("findmnt", "-no", "SOURCE", "/").strip().split("[")[0]
+    if not src.startswith("/dev/"):
+        return ""
+    try:
+        chain = json.loads(run("lsblk", "-s", "-J", "-o", "NAME,TYPE,SERIAL,WWN", src))["blockdevices"]
+    except (ValueError, KeyError):
+        return ""
+    while chain:
+        d = chain[0]
+        if d.get("type") == "disk":
+            return d.get("serial") or d.get("wwn") or ""
+        chain = d.get("children")
+    return ""
+
+
+def address(name):
+    """The address the network chip was made with, also while Wi-Fi uses a made-up one."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            data = array.array("B", struct.pack("II", 0x20, 32) + b"\0" * 32)
+            fcntl.ioctl(s, 0x8946, struct.pack("16sP", name.encode(), data.buffer_info()[0]))
+            made = data.tobytes()[8:14].hex(":")
+    except OSError:
+        made = ""
+    return made if made.strip("0:") else read(f"{SYS}/class/net/{name}/address")
+
+
+def network():
+    """Built-in chips only: something plugged into USB can go to another computer. A cable socket comes before Wi-Fi."""
+    found = []
+    for n in glob.glob(SYS + "/class/net/*"):
+        where = os.path.realpath(n + "/device")
+        if os.path.exists(n + "/device") and "/usb" not in where and "/virtual/" not in where:
+            found.append((os.path.isdir(n + "/wireless"), where, os.path.basename(n)))
+    return address(min(found)[2]) if found else ""
+
+
+def main():
+    dmi = SYS + "/class/dmi/id/"
+    parts = [("board", read(dmi + "board_serial")), ("chip", read(dmi + "product_uuid").lower()), ("disk", disk()), ("net", network().lower())]
+    parts = [(k, real(v)) for k, v in parts]
+    if sum(bool(v) for _, v in parts) < 2 and not parts[0][1]:  # a very bare computer: use the number this installation got
+        parts[0] = ("board", read("/etc/machine-id"))
+    scramble = lambda t: hashlib.sha256(("upario-" + t).encode()).hexdigest()
+    marks = [scramble(f"part:{k}:{v}")[:32] if v else "" for k, v in parts]
+    abc, n = "0123456789ABCDEFGHJKMNPQRSTVWXYZ", int(scramble("code:" + (marks[1] or marks[0] or marks[3] or marks[2])), 16)
+    code = "".join(abc[n >> 5 * i & 31] for i in range(12))
+    os.makedirs(OUT, exist_ok=True)
+    with open(OUT + "/computer.new", "w") as f:
+        json.dump({"code": f"UP-{code[:4]}-{code[4:8]}-{code[8:]}", "parts": marks}, f)
+    os.chmod(OUT + "/computer.new", 0o644)
+    os.replace(OUT + "/computer.new", OUT + "/computer.json")
+
+
+if __name__ == "__main__":
+    main()

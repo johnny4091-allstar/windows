@@ -6,7 +6,9 @@ const ctx = vm.createContext({ console, S: { name: 'Upario', mark: 'rise' }, esc
 const native = read('shell/native.js'), extra = native.slice(native.indexOf('const SVG='), native.indexOf('Object.assign(APPS'));
 // Apps that can be added later bring their own icon along, so run just enough of those files to collect them.
 const more = "const APPS={},MORE=[],setInterval=()=>0,extraApp=(k,a)=>{ART[k]=a};" + read('../preview/extras.js') + '\n' + read('../preview/arcade.js');
-vm.runInContext(read('../preview/art.js') + '\n' + extra + '\n{' + more + '}\nglobalThis.X={MARKS,ART,KIND,G,scene}', ctx);
+// Protection draws its own picture as well.
+const shield = read('../preview/guard.js').match(/^ART\.guard=.*$/m)[0];
+vm.runInContext(read('../preview/art.js') + '\n' + shield + '\n' + extra + '\n{' + more + '}\nglobalThis.X={MARKS,ART,KIND,G,scene}', ctx);
 const { MARKS, ART, KIND, G, scene } = ctx.X;
 const save = (f, s) => { const p = path.join(out, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); return p };
 const png = (f, svg, w, h, ext = []) => { const p = path.join(out, f); fs.mkdirSync(path.dirname(p), { recursive: true }); execFileSync('rsvg-convert', ['-w', w, '-h', h, '-o', p, ...ext], { input: svg }) };

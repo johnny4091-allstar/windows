@@ -15,6 +15,7 @@ Open `index.html` in a browser to try it. Opened this way it runs in test mode: 
 | `extras.js`, `arcade.js` | The 23 apps and 11 games that App Depot can add |
 | `depot.js` | App Depot, widgets, wallpaper packs and the other add-ons |
 | `parts.js` | The page for this computer and its parts, their settings, and the pictures for special keys |
+| `guard.js` | Protection: the firewall and VPN, the questions of the firewall, and the page of the licence key |
 | `programs.js`, `programs.webp` | The programs by other makers and their logos, written by `os/programs/build.py` |
 
 Its keys and updates are for trying the idea out. The real system uses `os/maker/updraft-maker` instead.

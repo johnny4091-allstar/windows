@@ -31,6 +31,9 @@ export async function list(): Promise<Key[]> {
   return out.sort((a, b) => a.at < b.at ? 1 : a.at > b.at ? -1 : a.tail < b.tail ? -1 : 1);
 }
 
+// One key. The first ones were made before there was a website and may not be in the store yet.
+export const find = async (which: string) => await store().get('key/' + which, {type: 'json'}) as Key | null ?? (start as Key[]).find(k => k.id === which) ?? null;
+
 export async function make(who: string, count: number) {
   const made: string[] = [], at = new Date().toISOString().slice(0, 19) + 'Z', s = store();
   for (let i = 0; i < count; i++) {
@@ -42,7 +45,7 @@ export async function make(who: string, count: number) {
 }
 
 export async function change(which: string, to: Partial<Pick<Key, 'on' | 'who'>>) {
-  const s = store(), old = await s.get('key/' + which, {type: 'json'}) as Key | null;
+  const s = store(), old = await find(which);
   if (!old) return null;
   const now = {...old, ...to};
   await s.setJSON('key/' + which, now);

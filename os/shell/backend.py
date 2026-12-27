@@ -6,6 +6,7 @@ HELPER = "/usr/lib/updraft/helper"
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "updraft"
 SHARE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
 SYS = os.environ.get("UPDRAFT_SYS", "/sys")
+RUN = os.environ.get("UPDRAFT_RUN", "/run/updraft")
 LIVE = os.path.isdir("/run/live/medium") or os.path.isdir("/lib/live/mount/medium")
 
 
@@ -205,9 +206,8 @@ def os_release():
 def about():
     mem = int(re.search(r"MemTotal:\s+(\d+)", read("/proc/meminfo"))[1]) / 1048576
     cpu = re.search(r"model name\s*:\s*(.+)", read("/proc/cpuinfo"))
-    model = " ".join(x for x in (read(SYS + "/class/dmi/id/sys_vendor"), read(SYS + "/class/dmi/id/product_name")) if x)
     r = os_release()
-    return {"version": r.get("VERSION_ID", ""), "base": "Debian " + read("/etc/debian_version"), "cpu": re.sub(r"\s+", " ", cpu[1]) if cpu else "Unknown", "cores": os.cpu_count(), "mem": round(mem, 1), "kernel": os.uname().release, "model": model or "Unknown", "live": LIVE, "user": "" if LIVE else pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0], "boost": read("/proc/sys/net/ipv4/tcp_congestion_control") == "bbr"}
+    return {"version": r.get("VERSION_ID", ""), "base": "Debian " + read("/etc/debian_version"), "cpu": re.sub(r"\s+", " ", cpu[1]) if cpu else "Unknown", "cores": os.cpu_count(), "mem": round(mem, 1), "kernel": os.uname().release, "model": model_name() or "Unknown", "live": LIVE, "user": "" if LIVE else pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0], "boost": read("/proc/sys/net/ipv4/tcp_congestion_control") == "bbr"}
 
 
 def storage():
@@ -306,62 +306,182 @@ def installed():
 
 def channel():
     try:
-        return json.loads(read("/etc/updraft/channel.json") or "{}")
+        return json.loads(read(os.environ.get("UPDRAFT_CHANNEL", "/etc/updraft/channel.json")) or "{}")
     except ValueError:
         return {}
 
 
-def channel_file(name):
-    """Fetch a file from the maker's channel and check its signature before anyone reads it."""
-    import urllib.request
+class Missing(Problem):
+    """The maker's channel answered, and it does not have that file."""
+
+
+def verified(key, sig, body):
     from cryptography.exceptions import InvalidSignature
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    try:
+        Ed25519PublicKey.from_public_bytes(base64.b64decode(key)).verify(base64.b64decode(sig), body)
+        return True
+    except (InvalidSignature, ValueError, TypeError):
+        return False
+
+
+def signed_file(name):
+    """Fetch a file from the maker's channel and check its signature before anyone reads it."""
+    import urllib.error, urllib.request
     c = channel()
     if not c.get("url"):
         raise Problem("The maker has not connected this service yet.")
     try:
         body, sig = (urllib.request.urlopen(c["url"].rstrip("/") + "/" + n, timeout=15).read(4 << 20) for n in (name, name + ".sig"))
+    except urllib.error.HTTPError as e:
+        raise (Missing if e.code == 404 else Problem)("The service did not answer. Try again in a moment.")
     except OSError:
         raise Problem("The service did not answer. Check your internet connection and try again.")
-    try:
-        Ed25519PublicKey.from_public_bytes(base64.b64decode(c["key"])).verify(base64.b64decode(sig), body)
-    except (InvalidSignature, ValueError):
+    if not verified(c["key"], sig, body):
         raise Problem("The answer from the service was not signed by the maker, so it was ignored.")
-    return json.loads(body)
+    return body, sig
 
 
+def channel_file(name):
+    return json.loads(signed_file(name)[0])
+
+
+# ---------- the licence: one key, one computer ----------
 def key_id(key):
     return hashlib.sha256(("updraft-licence:" + key).encode()).hexdigest()
 
 
-def licence():
+def computer():
+    """The scrambled marks of this computer that /usr/lib/updraft/computer wrote when it started."""
     try:
-        saved = json.loads(read(CONF / "licence.json") or "null")
+        c = json.loads(read(RUN + "/computer.json"))
+        return c if len(c["parts"]) == 4 and any(c["parts"]) else None
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def marks(c, key):
+    """Scrambled once more with the key, so the marks sent for two keys cannot be compared."""
+    return [hashlib.sha256(f"{p}:{key}".encode()).hexdigest()[:32] if p else "" for p in c["parts"]]
+
+
+def put_away(name, data):
+    CONF.mkdir(parents=True, exist_ok=True)
+    tmp = CONF / (name + ".new")
+    tmp.write_text(data)
+    tmp.replace(CONF / name)
+
+
+def lock_service():
+    """Where keys are locked to computers, or None when the maker does not do that. Kept, so a licence can be checked without the internet."""
+    try:
+        body, sig = signed_file("lock.json")
+    except Missing:
+        return None
+    put_away("lock.json", json.dumps({"body": body.decode(), "sig": sig.decode()}))
+    return json.loads(body)
+
+
+def ask_lock(service, do, kid, **more):
+    import secrets, urllib.error, urllib.request
+    c = computer()
+    if not c:
+        raise Problem("Restart the computer once, then try again.")
+    nonce = secrets.token_urlsafe(18)
+    ask = {"do": do, "nonce": nonce, "parts": marks(c, kid), "code": c["code"], "name": model_name() or "Computer", **more}
+    try:
+        got = json.loads(urllib.request.urlopen(urllib.request.Request(service["url"], json.dumps(ask).encode(), {"content-type": "application/json", "user-agent": "Upario"}), timeout=25).read(1 << 16))
+        said = json.loads(got["body"]) if verified(service["key"], got["sig"], got["body"].encode()) else {}
+    except urllib.error.HTTPError as e:
+        if e.code == 400:
+            return {"state": "again"}, None
+        raise Problem("Too many tries. Wait a minute, then try again." if e.code == 429 else "The licence service did not answer. Try again in a moment.")
+    except (OSError, ValueError, KeyError, AttributeError):
+        raise Problem("The licence service did not answer. Check your internet connection and try again.")
+    if said.get("nonce") != nonce:
+        raise Problem("The answer from the licence service was not signed by the maker, so it was ignored.")
+    return said, {"body": got["body"], "sig": got["sig"]}
+
+
+def saved_licence():
+    try:
+        l = json.loads(read(CONF / "licence.json") or "null")
+        return l if isinstance(l, dict) and "id" in l else None
     except ValueError:
-        saved = None
-    return {"ready": bool(channel().get("url")), "lic": saved, "live": LIVE}
+        return None
+
+
+def holds(l):
+    """Is this signed licence for this computer? Works without the internet."""
+    try:
+        s, t = json.loads(read(CONF / "lock.json")), l["ticket"]
+        if not verified(channel()["key"], s["sig"], s["body"].encode()) or not verified(json.loads(s["body"])["key"], t["sig"], t["body"].encode()):
+            return "check"
+        said, c = json.loads(t["body"]), computer()
+    except (ValueError, KeyError, TypeError):
+        return "check"
+    if said.get("state") != "ok" or said.get("id") != l["id"]:
+        return "check"
+    if not c:  # not worked out yet, which is no reason to take a licence away
+        return ""
+    was, here = said["parts"], marks(c, l["id"])
+    return "" if sum(bool(a) and a == b for a, b in zip(was, here)) >= max(1, sum(map(bool, was)) - 1) else "other"
+
+
+def licence():
+    l, c = saved_licence(), computer()
+    if l and l.get("ticket") and l["status"] == "active":
+        l["status"] = holds(l) or "active"
+    if l:
+        l["locked"] = bool(l.pop("ticket", None))
+    return {"ready": bool(channel().get("url")), "lic": l, "live": LIVE, "pc": {"code": c["code"], "has": [bool(p) for p in c["parts"]]} if c else None}
+
+
+def model_name():
+    """What its maker calls this computer. Some makers forget to fill it in."""
+    said = [read(f"{SYS}/class/dmi/id/{x}") for x in ("sys_vendor", "product_name")]
+    return " ".join(x for x in said if x and not re.search(r"to be filled|default string|^system (manufacturer|product)|^o\.?e\.?m", x, re.I))[:60]
 
 
 def activate(key):
-    k = key_id(key)
-    if k not in channel_file("licences.json").get("active", []):
+    k, service = key_id(key), lock_service()
+    new = {"id": k, "tail": key[-5:], "status": "active", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+    if service:
+        said, new["ticket"] = ask_lock(service, "lock", k, key=key)
+        if said["state"] != "ok":
+            raise Problem({"other": f"This key is already used on another computer ({said.get('name') or 'unknown'}). One key works on one computer. Free it there first, or buy one more key.",
+                           "off": "That key has been turned off.", "busy": "The licence service is busy. Try again in a moment."}.get(said["state"], "That key was not issued for Upario. Check each group and try again."))
+    elif k not in channel_file("licences.json").get("active", []):
         raise Problem("That key was not issued for this system, or it has been turned off.")
-    CONF.mkdir(parents=True, exist_ok=True)
-    (CONF / "licence.json").write_text(json.dumps({"id": k, "tail": key[-5:], "status": "active", "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}))
+    put_away("licence.json", json.dumps(new))
     return licence()
 
 
 def recheck():
-    """Called now and then. Being offline never turns a licence off; only a signed list without the key does."""
-    now = licence()
-    if now["lic"]:
-        on = now["lic"]["id"] in channel_file("licences.json").get("active", [])
-        now["lic"]["status"] = "active" if on else "off"
-        (CONF / "licence.json").write_text(json.dumps(now["lic"]))
-    return now
+    """Called now and then. Being offline never turns a licence off; only a signed answer does."""
+    l = saved_licence()
+    if l:
+        service = lock_service()
+        if not service:
+            l["status"] = "active" if l["id"] in channel_file("licences.json").get("active", []) else "off"
+        else:
+            # A computer from before keys were locked has no ticket yet, and gets one here.
+            said, ticket = ask_lock(service, "check", l["id"], **l["ticket"]) if l.get("ticket") else ask_lock(service, "claim", l["id"], id=l["id"])
+            if said["state"] == "ok":
+                l.update(status="active", ticket=ticket)
+            elif said["state"] != "busy":
+                l["status"], l["name"] = "off" if said["state"] == "unknown" else said["state"], said.get("name", "")
+        put_away("licence.json", json.dumps(l))
+    return licence()
 
 
 def deactivate():
+    """Frees the key for another computer. That has to reach the service, or the key would stay locked to this one."""
+    l = saved_licence()
+    if l and l.get("ticket") and l["status"] == "active":
+        service = lock_service()
+        if service:
+            ask_lock(service, "free", l["id"], **l["ticket"])
     (CONF / "licence.json").unlink(missing_ok=True)
     return licence()
 
