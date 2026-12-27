@@ -71,6 +71,7 @@ const begin=async()=>{cloud.mode='live';cloud.owner=false;
   desktop();look();warm();await pull();setInterval(pull,10000);save();
   S.start.filter(usable).forEach(k=>openApp(k));if(S.kbd)call('set_keyboard',S.kbd);
   if(!S.met){S.met=true;save();toast(INFO.live?'Welcome to Upario':'Upario is ready',INFO.live?'Look around freely. Your disk is not touched unless you choose Install.':'Press the Windows key to open the launcher.',INFO.live?'Install':'',INFO.live?()=>openApp('setup'):undefined)}
+  if(S.moved){delete S.moved;save();toast('The taskbar is at the bottom now','Settings can put it back at the left edge.','Settings',()=>openApp('settings','personal'))}
   const news2=async()=>{if(!INFO.ready||!INFO.online||INFO.live)return;try{await channel();const n=await call('recheck');S.lic=n.lic;save();changed();const r=latest();if(r&&S.told!==r.version){S.told=r.version;save();toast(`Upario ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'))}}catch{}};
   setTimeout(news2,20000);setInterval(news2,6*36e5)};
 

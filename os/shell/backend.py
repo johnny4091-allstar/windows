@@ -1,5 +1,5 @@
 """Everything the desktop asks the machine to do. No function here builds a shell command line."""
-import base64, glob, hashlib, json, os, re, shutil, subprocess, threading, time
+import base64, glob, hashlib, json, os, pwd, re, shutil, subprocess, threading, time
 from pathlib import Path
 
 HELPER = "/usr/lib/updraft/helper"
@@ -199,7 +199,7 @@ def about():
     cpu = re.search(r"model name\s*:\s*(.+)", read("/proc/cpuinfo"))
     model = " ".join(x for x in (read("/sys/class/dmi/id/sys_vendor"), read("/sys/class/dmi/id/product_name")) if x)
     r = os_release()
-    return {"version": r.get("VERSION_ID", ""), "base": "Debian " + read("/etc/debian_version"), "cpu": re.sub(r"\s+", " ", cpu[1]) if cpu else "Unknown", "cores": os.cpu_count(), "mem": round(mem, 1), "kernel": os.uname().release, "model": model or "Unknown", "live": LIVE, "boost": read("/proc/sys/net/ipv4/tcp_congestion_control") == "bbr"}
+    return {"version": r.get("VERSION_ID", ""), "base": "Debian " + read("/etc/debian_version"), "cpu": re.sub(r"\s+", " ", cpu[1]) if cpu else "Unknown", "cores": os.cpu_count(), "mem": round(mem, 1), "kernel": os.uname().release, "model": model or "Unknown", "live": LIVE, "user": "" if LIVE else pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0], "boost": read("/proc/sys/net/ipv4/tcp_congestion_control") == "bbr"}
 
 
 def storage():

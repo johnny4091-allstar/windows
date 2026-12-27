@@ -119,7 +119,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 
 | Path | What it is |
 | --- | --- |
-| `shell/updraft-shell` | The desktop program: windows, rail, launcher, notifications |
+| `shell/updraft-shell` | The desktop program: windows, taskbar, launcher, notifications |
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
 | `shell/helper`, `shell/password` | The only parts that run as administrator: updates, App Depot, changing your password |
 | `shell/wine` | Opens a Windows program with Wine, or asks which one |

@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """The Upario desktop. Three kinds of window share one web page:
   - the desktop (wallpaper and icons), below everything
-  - the overlay (rail, launcher, quick panel, notifications), above everything and click-through where empty
+  - the overlay (taskbar, launcher, quick panel, notifications), above everything and click-through where empty
   - one ordinary window for each Upario app, so they mix with Firefox and every other program
 Only the files in SHELL are ever loaded here. Links open in the web browser."""
 import concurrent.futures, json, mimetypes, os, re, signal, sys, time
@@ -138,7 +138,7 @@ class Shell(Gtk.Application):
         view.connect("web-process-terminated", lambda *_: os._exit(1))
 
     def fit(self):
-        """Fill the main screen and keep room for the rail, so maximised windows never cover it."""
+        """Fill the main screen and keep room for the taskbar, so maximised windows never cover it."""
         d = Gdk.Display.get_default()
         m = d.get_primary_monitor() or d.get_monitor(0)
         self.area = g = m.get_geometry()
@@ -155,7 +155,7 @@ class Shell(Gtk.Application):
         self.strut()
 
     def strut(self, side=None, room=None):
-        self.side, self.room = side or getattr(self, "side", "left"), room or getattr(self, "room", 84)
+        self.side, self.room = side or getattr(self, "side", "bottom"), room or getattr(self, "room", 84)
         win = self.overlay.get_window()
         if not win:
             return
@@ -256,7 +256,13 @@ class Shell(Gtk.Application):
 
         def show(*_):
             g = view.get_window_properties().get_geometry()
-            w.set_default_size(min(max(g.width, 300), self.area.width - 110), min(max(g.height, 260), self.area.height - 60))
+            # In the middle of the room beside or above the bar, each window a little further along than the one before.
+            a, left, title = self.area, self.side == "left", 38
+            wide, high = a.width - (self.room if left else 0), a.height - title - (0 if left else self.room)
+            width, height = min(max(g.width, 300), wide - 26), min(max(g.height, 260), high - 12)
+            step = 28 * ((len(self.own) - 1) % 5)
+            w.set_default_size(width, height)
+            w.move(a.x + a.width - wide + min((wide - width) // 2 + step, wide - width), a.y + min((high - height) // 2 + step, high - height))
             w.show_all()
             w.present_with_time(GdkX11.x11_get_server_time(w.get_window()))
         view.connect("ready-to-show", show)

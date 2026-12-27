@@ -7,8 +7,8 @@ let native=[], programs=[];
 
 /* ---------- starting state: no sample files, uploads or networks ---------- */
 const DP=D0;
-D0=()=>({...DP(),fs:[{id:'docs',name:'Notes',kind:'folder',parent:'home',size:0,data:''},{id:'d1',name:'Welcome',kind:'doc',parent:'docs',size:.01,data:'Welcome to Upario.\n\nThe launcher is at the top of the rail. Press the Windows key to open it.\nPress the clock for Wi-Fi, sound, battery and notifications.\nApp Depot adds apps, games, widgets and wallpapers. What you add appears on the desktop and in the launcher.'}],
-  queue:[],start:[],user:'',wifi:{on:false,net:'',known:[]},bt:{on:false,dev:[]},vol:50,off:[],side:'left',theme:'light'});
+D0=()=>({...DP(),fs:[{id:'docs',name:'Notes',kind:'folder',parent:'home',size:0,data:''},{id:'d1',name:'Welcome',kind:'doc',parent:'docs',size:.01,data:'Welcome to Upario.\n\nThe launcher is the first button on the taskbar. Press the Windows key to open it.\nPress the clock for Wi-Fi, sound, battery and notifications.\nApp Depot adds apps, games, widgets and wallpapers. What you add appears on the desktop and in the launcher.'}],
+  queue:[],start:[],user:'',wifi:{on:false,net:'',known:[]},bt:{on:false,dev:[]},vol:50,off:[],theme:'light'});
 S=D0();
 batt.none=true;
 const SVG=(a,b,x)=>[a,b,x];
@@ -79,23 +79,25 @@ moreGames=()=>[...ORDER.filter(k=>APPS[k]?.c==='games'&&!G3[k]&&usable(k)),...ex
 /* ---------- rail, launcher, menus ---------- */
 const groups=()=>{const m=new Map();for(const w of native){const k=w.app||'xid:'+w.xid;if(!m.has(k))m.set(k,[]);m.get(k).push(w)}return m};
 rail=()=>{const G2=groups(),own=k=>APPS[k].prog?G2.get(APPS[k].prog):wins.has(k)&&[wins.get(k)];const pins=PIN.filter(usable),done=new Set(pins.map(k=>APPS[k].prog).filter(Boolean));
-  const b=(k,t,h,l)=>`<button class="app ${l?'on':''} ${l&&l.some(w=>w.active)?'act':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${esc(k)}" aria-label="${esc(t)}" title="${esc(l?.length===1&&l[0].name||t)}">${h}</button>`;
-  fill($('#rail'),`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+pins.map(k=>b(k,APPS[k].t,pic(k),own(k))).join('')+[...wins.keys()].filter(k=>!PIN.includes(k)).map(k=>b(k,APPS[k].t,ic(k),own(k))).join('')+[...G2].filter(([k])=>!done.has(k)).map(([k,l])=>{const o=Object.keys(APPS).find(a=>APPS[a].prog===k);return b(k,nameOf(o||k)||l[0].name,pic(o||k),l)}).join(''),logoBox.rail);shape()};
-$('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go')return $('#launch').hidden?launch():hide();const k=t.dataset.app,l=groups().get(APPS[k]?.prog||k);hide();
-  if(l){if(l.length===1)return void call('window',l[0].xid,l[0].active&&!l[0].min?'min':'show');const r=t.getBoundingClientRect();return menu(r.right+10,r.top,l.map(w=>[w.name,()=>call('window',w.xid,'show')]))}
+  const b=(k,t,h,l)=>`<button class="app ${l?'on':''} ${l&&l.some(w=>w.active)?'act':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${esc(k)}" aria-label="${esc(t)}" ${hint(l?.length===1&&l[0].name||t)}>${h}</button>`;
+  drawBar(pins.map(k=>b(k,APPS[k].t,pic(k),own(k))).join('')+[...wins.keys()].filter(k=>!PIN.includes(k)).map(k=>b(k,APPS[k].t,ic(k),own(k))).join('')+[...G2].filter(([k])=>!done.has(k)).map(([k,l])=>{const o=Object.keys(APPS).find(a=>APPS[a].prog===k);return b(k,nameOf(o||k)||l[0].name,pic(o||k),l)}).join(''),h=>fill($('#rail'),h,logoBox.rail));noteNow();shape()};
+/* A menu that belongs to the bar opens above it, not over it. */
+const barMenu=(x,y,l)=>{tip();menu(x,y,l);if(based())$('#ctx').style.top=$('#rail').offsetTop-$('#ctx').offsetHeight-10+'px'};
+$('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;tip();if(t.id==='go'||t.id==='find')return $('#launch').hidden?launch():hide();const k=t.dataset.app,l=groups().get(APPS[k]?.prog||k);hide();
+  if(l){if(l.length===1)return void call('window',l[0].xid,l[0].active&&!l[0].min?'min':'show');const r=t.getBoundingClientRect();return barMenu(based()?r.left:r.right+10,r.top,l.map(w=>[w.name,()=>call('window',w.xid,'show')]))}
   const w=wins.get(k);if(w)call('raise',k,w.active&&!w.min);else openApp(k)};
 $('#rail').oncontextmenu=e=>{e.preventDefault();e.stopPropagation();const k=e.target.closest('.app')?.dataset.app;if(!k)return;const l=groups().get(APPS[k]?.prog||k);hide();
-  menu(e.clientX,e.clientY,[APPS[k]?.prog&&['New window',()=>openApp(k)],!l&&!wins.has(k)&&!APPS[k]?.prog&&['Open',()=>openApp(k)],(l||wins.has(k))&&['Close',()=>l?l.forEach(w=>call('window',w.xid,'close')):shut(k)]])};
+  barMenu(e.clientX,e.clientY,[APPS[k]?.prog&&['New window',()=>openApp(k)],!l&&!wins.has(k)&&!APPS[k]?.prog&&['Open',()=>openApp(k)],(l||wins.has(k))&&['Close',()=>l?l.forEach(w=>call('window',w.xid,'close')):shut(k)]])};
 const HIDE=hide;
 hide=()=>{const open=!$('#launch').hidden||!$('#quick').hidden;HIDE();if(open)call('focus',false);shape()};
 const MENU=menu;menu=(x,y,l)=>{MENU(x,y,l.filter(Boolean).map(([t,f])=>[t,()=>{f();shape()}]));shape()};
-launch=()=>{hide();$('#toasts').innerHTML='';const l=$('#launch');l.hidden=false;
-  l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings" autocomplete="off" spellcheck="false"><div class="apps"></div><div class="recent"></div><div class="row" style="margin-top:14px"><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="sleep">Sleep</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
+launch=()=>{hide();tip();$('#toasts').innerHTML='';const l=$('#launch');l.hidden=false;
+  l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings" autocomplete="off" spellcheck="false"><div class="apps"></div><div class="recent" data-t="Recent"></div><div class="row foot" style="margin-top:14px"><b class="me">${esc(S.user||DATA.about?.user||'')}</b><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="sleep">Sleep</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
   let turn=0;const find=async()=>{const q=$('#seek').value.trim(),s=q.toLowerCase(),mine2=++turn;
     const a=appList().filter(k=>APPS[k].t.toLowerCase().includes(s)||s&&(APPS[k].d||'').toLowerCase().includes(s)).map(k=>[k,APPS[k].t]),p=extra().filter(p=>(p.name+' '+(s?p.about:'')).toLowerCase().includes(s)).map(p=>[p.id,p.name]);
     const st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(s)).slice(0,3):[],row=f=>st.map(([i,t])=>`<button data-s="${i}">${ic('settings')}<span>${t} settings</span></button>`).join('')+f.map(f=>`<button data-path="${esc(f.path)}">${KIND[f.dir?'folder':/^image/.test(f.kind)?'image':/^video/.test(f.kind)?'film':/^audio/.test(f.kind)?'audio':/zip|compressed|tar/.test(f.kind)?'zip':'doc']}<span>${esc(f.name)}</span></button>`).join('');
-    fill($('.apps',l),appGrid(a.concat(p),pic,q),logoBox.launch);$('.recent',l).innerHTML=row([]);
-    const f=await call('recent',q).catch(()=>[]);if(turn!==mine2||l.hidden)return;$('.recent',l).innerHTML=row(f)||(a.length+p.length?'':'<p class="soft">Nothing found.</p>')};
+    fill($('.apps',l),appGrid(a.concat(p),pic,q),logoBox.launch);if(st.length)sideList(l,row([]),q,1);
+    const f=await call('recent',q).catch(()=>[]);if(turn!==mine2||l.hidden)return;sideList(l,row(f),q,a.length+p.length)};
   find();$('#seek').oninput=find;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click();if(e.key==='Escape')hide()};shape();call('focus',true).then(()=>$('#seek')?.focus())};
 $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;hide();if(d.app)openApp(d.app);if(d.s)openApp('settings',d.s);if(d.path)ask('open',d.path);if(d.p)({lock,boot,off:powerOff,sleep:()=>ask('power','suspend')})[d.p]()};
 
@@ -120,7 +122,10 @@ look=()=>{LOOK();const dark=isDark();if(dark!==darkWas){darkWas=dark;call('theme
 const BAR=statusBar;
 /* Licence keys count only once the maker switches them on. Updates work without them. */
 function keysOn(){return !!INFO.ready&&cloud.store.keys===true}
-statusBar=()=>{BAR();const n=$('#note'),t=INFO.live?'Trying Upario. Nothing is saved until you install it.':keysOn()&&!licensed()?(trialLeft()>0?`Trial: ${trialLeft()} ${trialLeft()===1?'day':'days'} left`:'Not activated'):'';if(n.textContent!==t)n.textContent=t;if(n.hidden!==!t){n.hidden=!t;shape()}};
+statusBar=()=>{BAR();noteNow()};
+/* What this computer still needs: a place on the disk, or a key. In the taskbar it covers nothing. Beside the left edge it makes way for windows. */
+function noteNow(){const n=$('#note'),d=trialLeft(),t=INFO.live?'Trying Upario'+(based()?'':'. Nothing is saved until you install it.'):keysOn()&&!licensed()?d>0?`Trial: ${d} ${d===1?'day':'days'} left`:'Not activated':'',h=!t||!based()&&[...native,...wins.values()].some(w=>!w.min);
+  if(n.textContent===t&&n.hidden===h)return;n.textContent=t;n.title=INFO.live&&based()?'Nothing is saved until you install it.':'';n.hidden=h;tray();shape()}
 $('#note').onclick=()=>INFO.live?openApp('setup'):openApp('settings','licence');
 
 /* ---------- machine state ---------- */
