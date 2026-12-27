@@ -1,0 +1,2 @@
+# The desktop of the person at the computer may read the lid and folding switches, but no keyboard.
+SUBSYSTEM=="input", KERNEL=="event*", ENV{ID_INPUT_SWITCH}=="1", ENV{ID_INPUT_KEYBOARD}!="1", TAG+="uaccess"

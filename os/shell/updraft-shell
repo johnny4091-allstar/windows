@@ -4,7 +4,7 @@
   - the overlay (taskbar, launcher, quick panel, notifications), above everything and click-through where empty
   - one ordinary window for each Upario app, so they mix with Firefox and every other program
 Only the files in SHELL are ever loaded here. Links open in the web browser."""
-import concurrent.futures, json, mimetypes, os, re, signal, sys, time
+import concurrent.futures, json, mimetypes, os, re, signal, subprocess, sys, time
 from pathlib import Path
 
 import gi
@@ -20,7 +20,7 @@ from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, JavaScriptCore
 BASE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
 SHELL = BASE / "shell"
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB", "/usr/lib/updraft"))
-import backend
+import backend, hardware
 
 # Without a real graphics chip, plain drawing is both faster and safer than pretend 3D.
 SOFTWARE = bool(os.environ.get("UPDRAFT_SOFTWARE")) or not any(Path("/dev/dri").glob("renderD*"))
@@ -46,10 +46,15 @@ class Shell(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.pool = concurrent.futures.ThreadPoolExecutor(6)
         self.own, self.main, self.overlay, self.desktop, self.apps, self.nid = {}, None, None, None, {}, 0
-        for name in ("launcher", "quick"):
+        self.watch = self.board = None
+        for name in ("launcher", "quick", "screens"):
             a = Gio.SimpleAction.new(name, None)
             a.connect("activate", lambda _a, _p, n=name: self.tell(ev="toggle", what=n))
             self.add_action(a)
+        # The special keys of the keyboard: updraft-session's shortcuts send them here, so the desktop can show what they did.
+        a = Gio.SimpleAction.new("key", GLib.VariantType.new("s"))
+        a.connect("activate", lambda _a, p: self.key(p.unpack()))
+        self.add_action(a)
 
     # ---------- start ----------
     def do_activate(self):
@@ -84,6 +89,7 @@ class Shell(Gtk.Application):
             self.full_redraws()
         self.notifications()
         GLib.idle_add(self.watch_windows)
+        self.watch = hardware.Watch(self.tell, self.pool.submit, self.awake)
         # Keep the monitor: without a reference it is thrown away at once and new programs never show up.
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
@@ -194,6 +200,9 @@ class Shell(Gtk.Application):
         try:
             if kind == "icon":
                 data, mime = self.icon(name)
+            elif kind == "camera":
+                # A picture can take a moment, so wait for it somewhere else.
+                return self.pool.submit(self.picture, request)
             else:
                 path = (SHELL / name).resolve()
                 if SHELL.resolve() not in path.parents:
@@ -202,6 +211,13 @@ class Shell(Gtk.Application):
         except (OSError, GLib.Error) as e:
             return request.finish_error(GLib.Error(str(e), "updraft", 404))
         request.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), len(data), mime)
+
+    def picture(self, request):
+        try:
+            data = hardware.Camera.frame()
+        except OSError as e:
+            return GLib.idle_add(lambda: request.finish_error(GLib.Error(str(e), "updraft", 404)) and False)
+        GLib.idle_add(lambda: request.finish(Gio.MemoryInputStream.new_from_bytes(GLib.Bytes.new(data)), len(data), "image/jpeg") and False)
 
     def icon(self, name):
         info = Gio.DesktopAppInfo.new(name) if name.endswith(".desktop") else None
@@ -270,7 +286,7 @@ class Shell(Gtk.Application):
 
     # ---------- talking to the page ----------
     def tell(self, **event):
-        self.main.evaluate_javascript(f"window.fromSystem&&fromSystem({json.dumps(event)})", -1, None, None, None, None)
+        self.main.evaluate_javascript(f"window.fromSystem&&window.fromSystem({json.dumps(event)})", -1, None, None, None, None)
         return True
 
     def on_message(self, _manager, value, reply):
@@ -427,7 +443,53 @@ class Shell(Gtk.Application):
         node = Gio.DBusNodeInfo.new_for_xml(NOTIFY).interfaces[0]
         Gio.bus_own_name(Gio.BusType.SESSION, "org.freedesktop.Notifications", Gio.BusNameOwnerFlags.REPLACE, lambda c, _n: c.register_object("/org/freedesktop/Notifications", node, call, None, None), None, None)
 
+    # ---------- parts of the computer ----------
+    def key(self, name):
+        def work():
+            try:
+                r = hardware.key(name)
+            except backend.Problem as e:
+                return print(f"key {name}: {e}", file=sys.stderr)
+            if r:
+                GLib.idle_add(lambda: self.tell(ev="osd", **r) and False)
+        if name in ("power", "sleep"):
+            return self.tell(ev="button", what=name)
+        self.pool.submit(work)
+
+    def awake(self):
+        """True while something is going on that must not be cut short: an update, or a program that fills the screen."""
+        w = self.screen.get_active_window() if hasattr(self, "screen") else None
+        return self.working > 0 or bool(w and w.is_fullscreen())
+
+    def keyboard(self, on, show=False):
+        """The keyboard on the screen, for every program. It comes up by itself when a text box is pressed."""
+        if self.board and (not on or self.board.poll() is not None):
+            self.board.terminate()
+            self.board.wait()
+            self.board = None
+        if on and not self.board:
+            # It sees which text box was pressed through the accessibility service, and asks about it when that is off.
+            subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "toolkit-accessibility", "true"])
+            a, foot = self.area, self.room if self.side == "bottom" else 12
+            w, h = min(1100, a.width - 24), min(330, a.height * 2 // 5)
+            self.board = subprocess.Popen(["onboard", "-s", f"{w}x{h}", "-x", str(a.x + (a.width - w) // 2), "-y", str(a.y + a.height - h - foot)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if show and self.board:
+            for _ in range(20):
+                if not subprocess.run(["busctl", "--user", "call", "org.onboard.Onboard", "/org/onboard/Onboard/Keyboard", "org.onboard.Onboard.Keyboard", "Show"], capture_output=True).returncode:
+                    break
+                time.sleep(.25)
+        return bool(self.board)
+
+    working = 0
+
     def helped(self, *args):
+        self.working += 1
+        try:
+            return self.help(*args)
+        finally:
+            self.working -= 1
+
+    def help(self, *args):
         return backend.helper(*args, progress=lambda p: GLib.idle_add(lambda: self.tell(ev="progress", op=args[0], what=args[1] if len(args) > 1 else "", **p) and False))
 
 
@@ -440,6 +502,9 @@ MAIN = {
 ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
     "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "recheck", "deactivate", "power")}
+ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in ("parts", "choose", "sound", "printers", "printer_add", "printer_drop", "printer_test", "forget_fingers")})
+ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,
+             finger=lambda s, on: hardware.Enrol.start(lambda **e: GLib.idle_add(lambda: s.tell(**e) and False)) if on else hardware.Enrol.stop(), finger_use=lambda s, where, on: hardware.finger_use(where, on))
 ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),
              password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
 

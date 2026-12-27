@@ -5,6 +5,7 @@ from pathlib import Path
 HELPER = "/usr/lib/updraft/helper"
 CONF = Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config")) / "updraft"
 SHARE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
+SYS = os.environ.get("UPDRAFT_SYS", "/sys")
 LIVE = os.path.isdir("/run/live/medium") or os.path.isdir("/lib/live/mount/medium")
 
 
@@ -106,7 +107,7 @@ def airplane(on):
 
 # ---------- Bluetooth ----------
 def bluetooth(full=False):
-    if not glob.glob("/sys/class/bluetooth/hci*"):
+    if not glob.glob(SYS + "/class/bluetooth/hci*"):
         return {"has": False, "on": False, "dev": []}
     show = run("bluetoothctl", "show", timeout=5)
     out = {"has": True, "on": "Powered: yes" in show, "dev": []}
@@ -136,7 +137,7 @@ def bt_link(mac, on):
 
 # ---------- power, screen, sound ----------
 def battery():
-    for p in glob.glob("/sys/class/power_supply/*"):
+    for p in glob.glob(SYS + "/class/power_supply/*"):
         if read(p + "/type") == "Battery" and read(p + "/scope") != "Device" and read(p + "/capacity"):
             now, rate = (float(read(p + a) or read(p + b) or 0) for a, b in (("/energy_now", "/charge_now"), ("/power_now", "/current_now")))
             state = read(p + "/status")
@@ -145,7 +146,7 @@ def battery():
 
 
 def brightness(value=None):
-    if not glob.glob("/sys/class/backlight/*"):
+    if not glob.glob(SYS + "/class/backlight/*"):
         return None
     if value is not None:
         run("brightnessctl", "-c", "backlight", "set", f"{max(5, min(100, int(value)))}%")
@@ -177,8 +178,15 @@ def night_light(on):
 
 
 def status():
-    n = network()
-    return {"net": n, "bt": bluetooth(), "batt": battery(), "bright": brightness(), "vol": volume(), "saver": saver(), "live": LIVE}
+    out = {"live": LIVE}
+    for name, ask, none in (("net", network, {"on": False, "has": False, "net": "", "signal": 0, "wired": False, "online": False}), ("bt", bluetooth, {"has": False, "on": False, "dev": []}),
+                            ("batt", battery, {"has": False, "level": 1, "charging": True, "left": 0}), ("bright", brightness, None), ("vol", volume, {"has": False, "vol": 0, "mute": False}), ("saver", saver, False)):
+        try:
+            out[name] = ask()
+        except Exception as e:  # one part that does not answer must not hide the others
+            print(f"status: {name} {e!r}", flush=True)
+            out[name] = none
+    return out
 
 
 def theme(dark):
@@ -197,7 +205,7 @@ def os_release():
 def about():
     mem = int(re.search(r"MemTotal:\s+(\d+)", read("/proc/meminfo"))[1]) / 1048576
     cpu = re.search(r"model name\s*:\s*(.+)", read("/proc/cpuinfo"))
-    model = " ".join(x for x in (read("/sys/class/dmi/id/sys_vendor"), read("/sys/class/dmi/id/product_name")) if x)
+    model = " ".join(x for x in (read(SYS + "/class/dmi/id/sys_vendor"), read(SYS + "/class/dmi/id/product_name")) if x)
     r = os_release()
     return {"version": r.get("VERSION_ID", ""), "base": "Debian " + read("/etc/debian_version"), "cpu": re.sub(r"\s+", " ", cpu[1]) if cpu else "Unknown", "cores": os.cpu_count(), "mem": round(mem, 1), "kernel": os.uname().release, "model": model or "Unknown", "live": LIVE, "user": "" if LIVE else pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0], "boost": read("/proc/sys/net/ipv4/tcp_congestion_control") == "bbr"}
 

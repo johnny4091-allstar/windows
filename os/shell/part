@@ -1,0 +1,112 @@
+#!/usr/bin/python3 -I
+"""Switches for parts of the computer that only an administrator can change. It accepts a fixed set of actions and values."""
+import glob, os, re, subprocess, sys
+
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root"}
+CAMERA, LID, CHARGE = "/etc/modprobe.d/updraft-camera.conf", "/etc/systemd/logind.conf.d/50-updraft-lid.conf", "/etc/udev/rules.d/90-updraft-charge.rules"
+
+
+def run(*cmd):
+    return subprocess.run(cmd, env=ENV, capture_output=True, text=True, stdin=subprocess.DEVNULL)
+
+
+def write(path, text):
+    """A new file, or none at all for the way things were."""
+    if text is None:
+        if os.path.exists(path):
+            os.remove(path)
+        return
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w") as f:
+        f.write(text)
+    os.chmod(path + ".new", 0o644)
+    os.replace(path + ".new", path)
+
+
+def put(path, value):
+    try:
+        with open(path, "w") as f:
+            f.write(value)
+        return True
+    except OSError as e:
+        print(f"{path}: {e.strerror}", file=sys.stderr)
+        return False
+
+
+def camera(on):
+    """Without its driver no program can open a camera, not even one that is running now."""
+    write(CAMERA, None if on else "# Switched off in Upario's Settings, Camera.\ninstall uvcvideo /bin/false\n")
+    if on:
+        run("modprobe", "uvcvideo")
+        return
+    for face in glob.glob("/sys/bus/usb/drivers/uvcvideo/*:*"):
+        put("/sys/bus/usb/drivers/uvcvideo/unbind", os.path.basename(face))
+    run("modprobe", "-r", "uvcvideo")
+
+
+def limit(top):
+    found = False
+    for p in glob.glob("/sys/class/power_supply/*/charge_control_end_threshold"):
+        start = p.replace("_end_", "_start_")
+        # The start must stay below the end at every moment.
+        if os.path.exists(start):
+            put(start, "0")
+        found = put(p, top) or found
+        if os.path.exists(start) and top != "100":
+            put(start, "75")
+    if not found:
+        sys.exit("This battery does not take a limit.")
+    # Many laptops forget it when they are switched off.
+    write(CHARGE, None if top == "100" else f'SUBSYSTEM=="power_supply", TEST=="charge_control_end_threshold", ATTR{{charge_control_end_threshold}}!="{top}", ATTR{{charge_control_end_threshold}}="{top}"\n')
+    run("udevadm", "control", "--reload")
+
+
+def lid(what):
+    write(LID, None if what == "sleep" else f"# Chosen in Upario's Settings, Power.\n[Login]\nHandleLidSwitch={dict(none='ignore', off='poweroff')[what]}\n")
+    run("systemctl", "reload", "systemd-logind")
+
+
+def finger(where, on):
+    """Both profiles come with Upario. The password keeps working next to them."""
+    p = run("pam-auth-update", "--enable" if on else "--disable", "updraft-finger-" + where)
+    if p.returncode:
+        print(p.stderr, file=sys.stderr)
+        sys.exit("The sign-in settings of this computer were changed by hand, so they were left alone.")
+
+
+def printer(what, name, uri=None):
+    if what == "add":
+        # The printer describes itself, so no driver is needed.
+        p = run("lpadmin", "-p", name, "-E", "-v", uri, "-m", "everywhere")
+        if p.returncode == 0 and "no system default" in run("lpstat", "-d").stdout:
+            run("lpadmin", "-d", name)
+    else:
+        p = run("lpadmin", "-x", name)
+    if p.returncode:
+        print(p.stderr, file=sys.stderr)
+        run("lpadmin", "-x", name) if what == "add" else None
+        sys.exit("The printer did not answer. Check that it is switched on." if what == "add" else "The printer was not removed.")
+
+
+def main(a):
+    m = lambda *want: len(a) == len(want) and all(re.fullmatch(w, x) for w, x in zip(want, a))
+    if m("camera", "on|off"):
+        camera(a[1] == "on")
+    elif m("limit", "80|100"):
+        limit(a[1])
+    elif m("lid", "sleep|none|off"):
+        lid(a[1])
+    elif m("finger", "lock|ask", "on|off"):
+        finger(a[1], a[2] == "on")
+    elif m("printer", "add", r"\w{1,60}", r"ipps?://[\w.:%\[\]()~+-]{1,200}(/[\w./%~+-]{0,100})?"):
+        printer(*a[1:])
+    elif m("printer", "remove", r"[\w.-]{1,60}") and not a[2].startswith("-"):
+        printer(*a[1:])
+    else:
+        sys.exit("Unknown action.")
+
+
+if __name__ == "__main__":
+    if os.geteuid():
+        sys.exit("This is started by the desktop, not by hand.")
+    main(sys.argv[1:])

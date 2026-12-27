@@ -33,3 +33,7 @@ img.pl{background:none;object-fit:contain}
 .askbox h2{font-size:24px}
 .pct{height:8px;border-radius:5px;background:var(--line);overflow:hidden;width:120px}.pct i{display:block;height:100%;background:var(--a)}
 .tile{width:48px;height:48px;border-radius:13px;display:grid;place-items:center;color:#fff;font-weight:800;font-size:21px}
+
+/* While the keyboard on the screen is in use, the start menu stays above it. */
+.typing.base #launch,.typing #launch{top:12px;bottom:auto;max-height:calc(100% - min(330px,40%) - 116px)}
+.typing.base #launch>.apps{max-height:none}

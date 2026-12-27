@@ -1,0 +1,10 @@
+[Unit]
+Description=Fetch the programs this version of Upario works with, until it has them all
+
+[Timer]
+OnActiveSec=15s
+OnBootSec=1min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

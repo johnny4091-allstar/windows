@@ -1,5 +1,5 @@
-// The person sitting at the computer can manage networks, the clock, power and Bluetooth without a password prompt.
+// The person sitting at the computer can manage networks, the clock, power, Bluetooth and the parts of the computer without a password prompt.
 polkit.addRule(function (action, subject) {
-  var ok = ["org.freedesktop.timedate1.set-timezone", "org.freedesktop.UPower.PowerProfiles.switch-profile", "net.hadess.PowerProfiles.switch-profile", "org.blueman.rfkill.setstate", "org.blueman.network.setup"];
+  var ok = ["org.freedesktop.timedate1.set-timezone", "org.freedesktop.UPower.PowerProfiles.switch-profile", "net.hadess.PowerProfiles.switch-profile", "org.blueman.rfkill.setstate", "org.blueman.network.setup", "os.updraft.part"];
   if (subject.local && subject.active && subject.isInGroup("sudo") && (ok.indexOf(action.id) >= 0 || action.id.indexOf("org.freedesktop.NetworkManager.") === 0)) return polkit.Result.YES;
 });

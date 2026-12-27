@@ -32,6 +32,7 @@ def apt(*args, start=0, end=100, text="Working"):
         err = errors.read()
         if "Packages need to be removed" in err:
             stop("That program does not fit together with something already on this computer.")
+        print(err, file=sys.stderr)
         stop("Another program is installing software. Try again in a few minutes." if "lock" in err else "The download did not finish. Check your internet connection and free space.")
 
 
@@ -164,7 +165,49 @@ def release(version):
         path = f"{d}/{url}"
         open(path, "wb").write(data)
         say(pct=30, text="Installing")
-        apt("install", path, start=30, text="Installing")
+        # A new version can bring new parts of Debian with it, so look at the current list first.
+        apt("update", start=30, end=40)
+        apt("install", path, start=40, text="Installing")
+
+
+def fetch_parts(start=0):
+    """What this version of Upario works with and this computer does not have yet. An update installs without it when Debian's list was too old."""
+    show = lambda *a: subprocess.run(["dpkg-query", "-W", *a], capture_output=True, text=True, env=ENV).stdout
+    want = re.findall(r"[a-z0-9][a-z0-9.+-]+", show("-f", "${Recommends}", "updraft-desktop"))
+    have = {l.split()[0] for l in show("-f", "${Package} ${db:Status-Status}\n").splitlines() if l.endswith(" installed")}
+    if set(want) - have:
+        apt("update", start=start, end=start + 10)
+        apt("install", "--no-install-recommends", "--no-remove", *sorted(set(want) - have), start=start + 10, text="Installing")
+    subprocess.run(["systemctl", "disable", "--now", "updraft-parts.timer"], capture_output=True, env=ENV)
+
+
+def nvidia():
+    """The maker's own driver for NVIDIA cards. If it cannot be built for this computer, everything goes back to the simple one."""
+    if "secureboot enabled" in subprocess.run(["mokutil", "--sb-state"], capture_output=True, text=True, env=ENV).stdout.lower():
+        stop("Secure Boot is on, and it blocks this driver. Switch it off in your computer's start-up settings first.")
+    if shutil.disk_usage("/").free < 3 << 30:
+        stop("The driver needs 3 GB of free space.")
+    source = "/etc/apt/sources.list.d/updraft-nvidia.sources"
+    new = not os.path.exists(source)
+    if new:
+        with open(source, "w") as f:
+            f.write("# Added by Upario for the NVIDIA driver, which Debian keeps in a part of its own.\nTypes: deb\nURIs: http://deb.debian.org/debian\nSuites: trixie trixie-updates\nComponents: non-free\nSigned-By: /usr/share/keyrings/debian-archive-keyring.gpg\n")
+    try:
+        apt("update", end=8)
+    except SystemExit:  # never leave behind a list that could stop the updates
+        if new:
+            os.remove(source)
+        raise
+    apt("install", "--no-install-recommends", "nvidia-detect", start=8, end=10, text="Checking your card")
+    said = subprocess.run(["nvidia-detect"], capture_output=True, text=True, env=ENV).stdout
+    if not re.search(r"^\s+nvidia-driver\s*$", said, re.M):
+        stop("This card does not work with the full driver. The simple one stays, and everything keeps working.")
+    apt("install", "linux-headers-amd64", "nvidia-driver", "firmware-misc-nonfree", start=10, end=95, text="Installing the driver")
+    kernels = [k for k in os.listdir("/lib/modules") if os.path.isdir(f"/lib/modules/{k}/kernel")]
+    if not kernels or any(subprocess.run(["modinfo", "-k", k, name], capture_output=True, env=ENV).returncode and subprocess.run(["modinfo", "-k", k, name + "-current"], capture_output=True, env=ENV).returncode for k in kernels for name in ("nvidia",)):
+        apt("purge", "nvidia-driver", "nvidia-kernel-support", start=95, text="Going back")
+        apt("autoremove", "--purge", start=98, text="Going back")
+        stop("The driver could not be built for this computer. The simple one is back in place.")
 
 
 def main():
@@ -210,6 +253,12 @@ def main():
         if on:
             subprocess.run(["modprobe", "tcp_bbr"], env=ENV)
         subprocess.run(["sysctl", "-q", "-p", "/etc/sysctl.d/60-updraft-network.conf"], env=ENV)
+        say(done=True)
+    elif op == "parts" and not args:
+        fetch_parts()
+        say(done=True)
+    elif op == "driver" and args == ["nvidia"]:
+        nvidia()
         say(done=True)
     else:
         stop("Unknown action.")
