@@ -1,11 +1,11 @@
 /* The real firewall and VPNs in the pages that guard.js draws, and this computer's own licence. */
-Object.assign(GUARD,{real:true,off:'The firewall is starting.',d:{...GUARD.sample(),place:'none',net:null,stopped:0,log:[],apps:[],doors:[],vpns:[],vpn:{name:'',uuid:'',on:false,dropped:false,held:false,busy:'',error:'',last:'',nodns:false},asks:[]}});
+Object.assign(GUARD,{real:true,wait:true,off:'The firewall is starting.',d:{...GUARD.sample(),place:'none',net:null,stopped:0,log:[],apps:[],doors:[],vpns:[],vpn:{name:'',uuid:'',on:false,dropped:false,held:false,busy:'',error:'',last:'',nodns:false},asks:[]}});
 {
 const P=GUARD;
 P.pic=a=>a.icon==='updraft'?`<img src="updraft://icon/updraft" alt="">`:a.icon?pic(Object.keys(APPS).find(k=>APPS[k].prog===a.icon)||a.icon):`<i class="gdl">${g('net')}</i>`;
 P.do=(op,...a)=>/^vpn_/.test(op)?call(op,...a):call('guard',op,...a);
 let turn=0;
-P.load=async()=>{const mine=++turn;try{const d=await call('guard','state');if(mine!==turn)return;P.d=d;P.off=''}catch(e){if(mine===turn)P.off=e.message}};
+P.load=async()=>{const mine=++turn;try{const d=await call('guard','state');if(mine!==turn)return;P.d=d;P.off='';P.wait=false}catch(e){if(mine===turn){P.off=e.message;P.wait=false}}};
 /* Many things can happen at once, so look again at most twice a second. */
 let due=0;const again=()=>{if(due)return;due=setTimeout(async()=>{due=0;await P.load();P.changed()},400)};
 P.told=m=>{if(m.ev==='changed'||m.ev==='ask')again();else P.heard(m)};
