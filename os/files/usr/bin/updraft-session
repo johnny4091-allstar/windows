@@ -5,9 +5,10 @@ export XDG_CONFIG_DIRS=/etc/xdg/updraft:/etc/xdg
 # Programs added from Flathub keep their menu entries in a folder of their own.
 export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:/var/lib/flatpak/exports/share"
 export GTK_OVERLAY_SCROLLING=1 QT_QPA_PLATFORMTHEME=gtk3 MOZ_USE_XINPUT2=1
+# After signing in, the picture of the sign-in screen stays until the desktop is there. The install disc has no sign-in screen, so the same picture is put there first.
+xprop -root _XROOTPMAP_ID 2>/dev/null | grep -q "pixmap id" || /usr/lib/updraft/backdrop /usr/share/backgrounds/updraft/current.jpg || xsetroot -solid '#080e30'
 dbus-update-activation-environment --systemd --all 2>/dev/null
 xdg-user-dirs-update
-xsetroot -solid '#080e30'
 xfsettingsd &
 xfwm4 --replace &
 lxpolkit &

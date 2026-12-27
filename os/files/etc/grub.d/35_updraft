@@ -1,0 +1,9 @@
+#!/bin/sh
+# Shows the start menu for five seconds when 30_os-prober has just found another system, such as Windows.
+set -e
+made=$(readlink "/proc/$$/fd/1" || true)
+[ -f "$made" ] && grep -q "osprober-" "$made" || exit 0
+cat <<E
+set timeout_style=menu
+set timeout=5
+E

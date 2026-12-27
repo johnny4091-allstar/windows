@@ -1,6 +1,6 @@
 [Plymouth Theme]
 Name=Upario
-Description=Logo and progress line
+Description=The sun comes up while Upario starts
 ModuleName=script
 
 [script]

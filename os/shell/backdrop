@@ -1,0 +1,39 @@
+#!/usr/bin/python3 -I
+"""Puts a picture behind everything, the way the sign-in screen does it: it fills the screen and keeps its right side.
+It stays when this program has ended, so there is no dark moment between the start-up screen and the desktop."""
+import ctypes as c
+import sys
+
+import gi
+gi.require_version("GdkPixbuf", "2.0")
+from gi.repository import GdkPixbuf
+
+X = c.CDLL("libX11.so.6")
+P, L, I = c.c_void_p, c.c_ulong, c.c_int
+for name, back, *args in (("XOpenDisplay", P, c.c_char_p), ("XDefaultRootWindow", L, P), ("XDefaultScreen", I, P), ("XDisplayWidth", I, P, I), ("XDisplayHeight", I, P, I), ("XDefaultDepth", I, P, I), ("XDefaultVisual", P, P, I), ("XDefaultGC", P, P, I),
+                          ("XCreatePixmap", L, P, L, c.c_uint, c.c_uint, c.c_uint), ("XCreateImage", P, P, P, c.c_uint, I, I, P, c.c_uint, c.c_uint, I, I), ("XPutImage", I, P, L, P, P, I, I, I, I, c.c_uint, c.c_uint), ("XInternAtom", L, P, c.c_char_p, I),
+                          ("XChangeProperty", I, P, L, L, L, I, I, P, I), ("XSetWindowBackgroundPixmap", I, P, L, L), ("XClearWindow", I, P, L), ("XSetCloseDownMode", I, P, I), ("XCloseDisplay", I, P)):
+    f = getattr(X, name)
+    f.restype, f.argtypes = back, args
+
+d = X.XOpenDisplay(None)
+if not d or X.XDefaultDepth(d, X.XDefaultScreen(d)) != 24:
+    sys.exit(1)
+n, root = X.XDefaultScreen(d), X.XDefaultRootWindow(d)
+w, h = X.XDisplayWidth(d, n), X.XDisplayHeight(d, n)
+pic = GdkPixbuf.Pixbuf.new_from_file(sys.argv[1])
+k = max(w / pic.get_width(), h / pic.get_height())
+big = pic.scale_simple(max(w, round(pic.get_width() * k)), max(h, round(pic.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
+pic = big.new_subpixbuf(big.get_width() - w, (big.get_height() - h) // 2, w, h).add_alpha(False, 0, 0, 0)
+data, row = bytearray(pic.get_pixels()), pic.get_rowstride()
+data[0::4], data[2::4] = data[2::4], data[0::4]
+buf = (c.c_char * len(data)).from_buffer(data)
+image = X.XCreateImage(d, X.XDefaultVisual(d, n), 24, 2, 0, buf, w, h, 32, row)
+pix = X.XCreatePixmap(d, root, w, h, 24)
+X.XPutImage(d, pix, X.XDefaultGC(d, n), image, 0, 0, 0, 0, w, h)
+for name in (b"_XROOTPMAP_ID", b"ESETROOT_PMAP_ID"):
+    X.XChangeProperty(d, root, X.XInternAtom(d, name, 0), 20, 32, 0, c.byref(L(pix)), 1)  # 20 is the type "pixmap"
+X.XSetWindowBackgroundPixmap(d, root, pix)
+X.XClearWindow(d, root)
+X.XSetCloseDownMode(d, 1)  # the picture stays
+X.XCloseDisplay(d)

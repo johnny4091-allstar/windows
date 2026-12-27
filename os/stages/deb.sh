@@ -5,7 +5,7 @@ node "$HERE/assets.mjs" "$P"
 mkdir -p "$P/usr/share/updraft/shell" "$P/usr/share/fonts/truetype/updraft" "$P/usr/share/doc/updraft-desktop"
 mv "$P/boot/grub-background.png" "$P/usr/share/updraft/grub.png"; rmdir "$P/boot"
 install -m755 "$HERE/shell/updraft-shell" "$P/usr/bin/"
-install -m755 "$HERE/shell/helper" "$HERE/shell/part" "$HERE/shell/password" "$HERE/shell/wine" "$HERE/shell/computer" "$HERE/shell/guard" "$HERE/shell/share" "$HERE/shell/send" "$HERE/shell/installer" "$HERE/shell/setup" "$P/usr/lib/updraft/"
+install -m755 "$HERE/shell/helper" "$HERE/shell/part" "$HERE/shell/password" "$HERE/shell/wine" "$HERE/shell/computer" "$HERE/shell/guard" "$HERE/shell/share" "$HERE/shell/send" "$HERE/shell/installer" "$HERE/shell/setup" "$HERE/shell/backdrop" "$P/usr/lib/updraft/"
 install -m644 "$HERE/shell/backend.py" "$HERE/shell/hardware.py" "$HERE/shell/protect.py" "$HERE/shell/netfilter.py" "$HERE/shell/near.py" "$HERE/shell/quickshare.py" "$P/usr/lib/updraft/"
 # App Depot: the page shows preview/programs.js, and the installer accepts only what that same list names.
 node "$HERE/programs/allow.js" > "$P/usr/share/updraft/depot.json"
@@ -62,8 +62,8 @@ plymouth-set-default-theme updraft || true
 fc-cache -f || true
 gtk-update-icon-cache -q -f /usr/share/icons/Updraft || true
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
-# Until 0.4.0 the start-up screens carried another name and logo. Computers that already have them get the new ones now.
-if [ -n "$2" ] && dpkg --compare-versions "$2" lt 0.4.0; then update-initramfs -u || true; [ ! -e /boot/grub/grub.cfg ] || update-grub || true; fi
+# The start-up screen is in the start-up file, so computers that have an older one get it made anew: 0.4.0 brought the name, 0.8.0 the sunrise.
+if [ -n "$2" ] && dpkg --compare-versions "$2" lt 0.8.0; then update-initramfs -u || true; [ ! -e /boot/grub/grub.cfg ] || update-grub || true; fi
 # An update cannot bring new programs along by itself, so they are fetched in the background right after it.
 lack=no; for p in $(dpkg-query -W -f '${Recommends}' updraft-desktop | tr -d ,); do dpkg-query -W -f '${db:Status-Status}' "$p" 2>/dev/null | grep -qx installed || lack=yes; done
 if [ $lack = yes ]; then systemctl daemon-reload || true; systemctl enable updraft-parts.timer || true; [ ! -d /run/systemd/system ] || systemctl start --no-block updraft-parts.timer || true; fi

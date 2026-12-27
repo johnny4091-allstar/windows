@@ -226,10 +226,11 @@ def languages(p):
     """Packages that make the programs speak the person's language. Only what Debian really has is asked for."""
     lang, _, rest = p["lang"].partition("_")
     if lang == "en":
-        return ["firefox-esr-l10n-en-gb"] if rest.startswith("GB") else []
+        return ["firefox-esr-l10n-en-gb", "hunspell-en-gb"] if rest.startswith("GB") else []
     both = [f"{lang}-{rest[:2].lower()}", lang]
     apps = ["firefox-esr-l10n-"] + (["libreoffice-l10n-", "thunderbird-l10n-"] if "every" in p["kits"] else [])
-    return [[a + b for b in both] for a in apps] + FONTS.get(lang, [])
+    # The last one checks the spelling while typing. Debian's Norwegian one is called "no".
+    return [[a + b for b in both] for a in apps] + [["hunspell-" + b for b in both + (["no"] if lang == "nb" else [])]] + FONTS.get(lang, [])
 
 
 def answers(root, p):

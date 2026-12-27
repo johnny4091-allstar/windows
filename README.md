@@ -45,6 +45,28 @@ Apps live on a taskbar at the bottom of the screen, between the launcher and the
 
 <img src="docs/images/trio.png" alt="The Tidelock game, the Upario launcher and the Ridge Claim game">
 
+### Eight questions, and it is yours
+
+Setup asks for the language, the internet, a licence key or a free trial, a name, what the computer is for, how it should look, what should be safe and where to install. Then it does the rest by itself.
+
+- **What is it for?** Everyday, photos, IT work, video and music, or big games. Only the programs for the answers are added.
+- **Start free:** the trial lasts 14 days, needs no card and belongs to that one computer. Installing again does not start a new one.
+- **No internet?** Setup works without it, and the programs come by themselves the first time the computer is online.
+
+From then on, the sun comes up over the sea each time the computer starts, and goes down when it shuts down.
+
+<img src="docs/images/setup.png" alt="The start-up screen with a rising sun, beside two of the setup's questions">
+
+### Share with a phone
+
+Photos, videos, files, text and links go from the phone to the computer and back, over the home Wi-Fi. The phone needs no app: it scans a code once, and from then on it is known.
+
+- **Nothing goes through the internet.** There is no account and no cloud in between.
+- **Nobody drops anything on you:** the computer asks before it takes the first file from a phone.
+- **No Wi-Fi around?** A laptop can make its own small network for the phone.
+
+<img src="docs/images/share.png" alt="The Share window sending photos from the computer to a phone, beside the page on the phone">
+
 ### It knows your computer
 
 Settings opens with a picture of the computer and a list of every part Upario found in it. Each part gets the settings it needs, and what a computer does not have is not shown.
@@ -79,7 +101,7 @@ One place to add almost 400 apps, games and add-ons. Whatever is added appears o
 
 ### One download to install
 
-Customers open `Upario-Setup.exe` on a Windows PC and choose. It either restarts into the Upario installer, with no USB stick, or makes a stick for another computer. The installer opens by itself and asks before it erases anything.
+Customers open `Upario-Setup.exe` on a Windows PC and choose. It either restarts into Upario's setup, with no USB stick, or makes a stick for another computer. The setup opens by itself and asks before it erases anything.
 
 <img src="docs/images/routes.png" alt="Upario Setup can install on this PC, replacing Windows or keeping it, or make a USB stick for a blank, another or an older computer">
 
@@ -104,16 +126,17 @@ It helps most on weak Wi-Fi and over long distances. It cannot go faster than th
 
 When you release a new version, every Upario computer offers it and installs it with one click. Security fixes from Debian install by themselves every day. [How updates travel](os/README.md#how-computers-get-a-new-version)
 
-License keys decide who gets new versions once the 14-day trial ends. Each key locks itself to one computer, and the buyer can move it to a new one. Without a key, the computer, its files and security fixes keep working. [Make and manage keys](os/README.md#license-keys)
+License keys decide who gets new versions once the 14-day trial ends. Each computer has one trial. Each key locks itself to one computer, and the buyer can move it to a new one. Without a key, the computer, its files and security fixes keep working. [Make and manage keys](os/README.md#license-keys)
 
 ## Project status
 
-Version 0.7.0 is a preview. Until version 0.4.0 the system was called Updraft.
+Version 0.8.0 is a preview. Until version 0.4.0 the system was called Updraft.
 
 - **Tested on simulated computers:** installing, starting and signing in on UEFI, Secure Boot and older BIOS computers, the USB stick, and updates.
 - **Tested in App Depot:** adding, opening and removing programs from both sources, and a program made for Windows. Not every one of the 340 has been opened.
 - **Tested with stand-ins:** the pages for a laptop, a folding laptop and a gaming PC, a virtual fingerprint reader and a virtual printer. The NVIDIA driver was installed and built, but never ran on a real card.
 - **Tested with real packets:** the firewall, and WireGuard and OpenVPN connections, in a virtual PC with its own servers. No VPN company's service has been tried yet.
+- **Tested with stand-ins for phones:** sharing, with browsers that behave like an iPhone and an Android phone. Not with a real phone yet, and sending straight from Android's own share menu (Quick Share) has never met one either.
 - **Not tested yet:** Upario Setup on real Windows, keeping Windows beside Upario, and real Wi-Fi, battery, sleep, camera, touch, fingerprint and graphics hardware.
 
 ## In this repository
