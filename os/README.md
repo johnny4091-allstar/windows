@@ -136,6 +136,7 @@ Programs from Debian get security fixes by themselves. Programs from Flathub upd
 
 - **Coming in:** everything is refused, except doors that were opened for the home network.
 - **Going out:** the programs that come with Upario go through. Any other app waits until the person answers. Each app can have the internet, the home network only, or nothing.
+- **Nobody to ask:** right after signing in, a new app waits until the desktop is there. When nobody is signed in at the screen, it goes through, and the question comes the next time.
 - **Places:** each network is home or public. In a public place every door is closed. An open Wi-Fi is always public.
 - **VPN:** WireGuard, OpenVPN and work VPNs (IKEv2), from a file, a code to scan or typed in. While a VPN is meant to be on, nothing leaves the computer outside it.
 - **Password:** turning the firewall off or opening a door asks for an administrator's password.

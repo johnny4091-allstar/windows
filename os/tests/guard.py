@@ -124,7 +124,8 @@ def networks(**new):
 
 
 networks(**world)
-env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "UPDRAFT_STATE": str(root / "state"), "UPDRAFT_RUN": str(root / "run"), "UPDRAFT_SHARE": str(root / "share")}
+env = {**os.environ, "PATH": f"{fake}:{os.environ['PATH']}", "UPDRAFT_STATE": str(root / "state"), "UPDRAFT_RUN": str(root / "run"), "UPDRAFT_SHARE": str(root / "share"), "UPDRAFT_SESSIONS": str(root / "sessions")}
+(root / "sessions").mkdir()
 (root / "share").mkdir()
 (root / "share/depot.json").write_text("[]")
 
@@ -264,6 +265,22 @@ def apps_going_out():
 
     # Nobody at the desktop: no question that nobody sees.
     same("another person's desktop is not asked", (got(go("Other", uid=1001)), d.wait("ask", .2)), ("yes", None))
+    for n in ("Afar", "Early"):
+        shutil.copy("/usr/bin/curl", apps / n)
+    same("nobody at the screen: it goes on", got(go("Afar", uid=1001)), "yes")
+    (root / "sessions/7").write_text("UID=1002\nSTATE=active\nTYPE=x11\nCLASS=user\n")
+    (root / "sessions/8").write_text("UID=1001\nSTATE=online\nTYPE=tty\nCLASS=user\n")
+    p, q = go("Early", uid=1002, wait=8), go("Afar", uid=1001)
+    time.sleep(.6)
+    same("signed in, but no desktop yet: the app waits", (p.poll(), got(q)), (None, "yes"))
+    late, other = Desktop(1002), Desktop(1001)
+    same("the desktop brings the question along", ([a["name"] for a in late.asks], late.ask("answer", late.asks[0]["id"], "all"), p.communicate()[0]), (["Early"], True, "200"))
+    p = go("Afar", uid=1001, wait=8)
+    a = other.wait("ask")
+    same("what was never asked is asked now", (a and a["name"], a and other.ask("answer", a["id"], "none"), got(p)), ("Afar", True, "no"))
+    same("and only once", (got(go("Afar", uid=1001)), other.wait("ask", .2)), ("no", None))
+    for x in (late, other):
+        x.p.kill()
 
     # Changing an answer, also for connections that are open now.
     cl = str(apps / "Clipper")

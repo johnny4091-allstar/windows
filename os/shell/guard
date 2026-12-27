@@ -16,6 +16,7 @@ import netfilter
 STATE = os.environ.get("UPDRAFT_STATE", "/var/lib/updraft") + "/guard.json"
 SOCKET = os.environ.get("UPDRAFT_RUN", "/run/updraft") + "/guard.sock"
 SHARE = os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft")
+SESSIONS = os.environ.get("UPDRAFT_SESSIONS", "/run/systemd/sessions")
 TEST = os.environ.get("UPDRAFT_GUARD_TEST")  # the checks in os/tests/guard.py run on a kernel that needs another way to ask
 LIVE = os.path.isdir("/run/live/medium") or os.path.isdir("/lib/live/mount/medium")
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root", **({"PATH": os.environ["PATH"]} if TEST else {})}
@@ -388,12 +389,16 @@ class Guard:
         if not app:  # it is gone already, or belongs to Linux itself
             return self.queue.answer(number, netfilter.REPEAT, YES)
         a, now = self.s["apps"].get(app["id"]), int(time.time())
-        if not a:
-            quiet = app["own"] or not self.s["ask"] or not self.watchers(uid)
-            if not quiet:
+        if not a or a.get("unasked"):
+            ask = self.s["ask"] and not app["own"]
+            # Signed in, but the desktop is not there yet: the app waits, and the desktop brings the question along.
+            if ask and (self.watchers(uid) or self.at_screen(uid)):
                 return self.hold(number, k, uid, app)
-            a = self.s["apps"][app["id"]] = {"name": app["name"], "icon": app["icon"], "may": "all", "since": now, "last": now}
-            self.changed()
+            if not a:
+                a = self.s["apps"][app["id"]] = {"name": app["name"], "icon": app["icon"], "may": "all", "since": now, "last": now}
+                if ask:  # nobody is here to answer, for example when signed in from afar. The question comes the next time.
+                    a["unasked"] = True
+                self.changed()
         if now - a["last"] > 60:
             a["last"], self.dirty = now, True
         self.verdict(number, k, app["id"], a["may"])
@@ -434,6 +439,7 @@ class Guard:
             a["may"] = may
             self.number(app, fresh=True)
         a["may"] = may
+        a.pop("unasked", None)
         for _, number, k in self.waiting.pop("app:" + app, []):
             self.verdict(number, k, app, may)
         self.asks.pop("app:" + app, None)
@@ -680,6 +686,15 @@ class Guard:
 
     def watchers(self, uid):
         return [c for c in self.clients.values() if c["watch"] and c["uid"] == uid]
+
+    @staticmethod
+    def at_screen(uid):
+        """Has this person signed in at the screen of this computer?"""
+        for f in glob.glob(SESSIONS + "/*[!f]"):  # beside each session lies a pipe that ends in .ref
+            s = dict(l.split("=", 1) for l in read(f).splitlines() if "=" in l) if os.path.isfile(f) else {}
+            if s.get("UID") == str(uid) and s.get("CLASS", "").startswith("user") and s.get("TYPE") in ("x11", "wayland") and s.get("STATE") != "closing":
+                return True
+        return False
 
     def send_all(self, event, uid=None):
         for c in list(self.clients.values()):
