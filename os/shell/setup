@@ -19,7 +19,7 @@ OTHER = ("ru", "ua", "gr", "bg", "rs", "il", "ara", "in", "th")
 
 
 class Setup(shell.Shell):
-    job = None
+    job = before = None
 
     def do_activate(self):
         if self.overlay:
@@ -30,12 +30,21 @@ class Setup(shell.Shell):
         self.main.set_background_color(Gdk.RGBA(.031, .055, .188, 1))
         w = self.overlay = Gtk.Window(title="Upario setup", decorated=False)
         w.set_wmclass("updraft-setup", "Updraft-setup")
-        w.add(self.main)
+        both = Gtk.Overlay()
+        both.add(self.main)
+        w.add(both)
         w.connect("delete-event", lambda *_: self.leave() or True)
         screen = Gdk.Screen.get_default()
         for s in ("size-changed", "monitors-changed"):
             screen.connect(s, lambda *_: self.fit())
         self.fit()
+        # Until the page is drawn, it lies under what was on the screen before. Otherwise there would be a white flash after the start-up picture.
+        g = self.area
+        before = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), g.x, g.y, g.width, g.height)
+        if before:
+            self.before = Gtk.Image.new_from_pixbuf(before)
+            both.add_overlay(self.before)
+            GLib.timeout_add_seconds(20, self.shown)
         w.show_all()
         w.fullscreen()
         w.present()
@@ -50,6 +59,12 @@ class Setup(shell.Shell):
         self.overlay.set_default_size(g.width, g.height)
         # The same size to the eye on a small laptop and on a very sharp screen.
         self.main.set_zoom_level(max(1, min(3, int(min(g.width / 1280, g.height / 800) * 4) / 4)))
+
+    def shown(self):
+        if self.before:
+            self.before.destroy()
+            self.before = None
+        return False
 
     def on_create(self, _view, _action):
         return None
@@ -115,16 +130,20 @@ def start():
             "zones": backend.run("timedatectl", "list-timezones").split()}
 
 
-def disks():
+def look(*which):
+    """Disks with their partitions inside. Only with NAME among the columns does lsblk put them there; otherwise they are all in one row."""
+    return json.loads(backend.run("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,RO,MODEL,TRAN,FSTYPE,PARTTYPE,PARTFLAGS,MOUNTPOINTS", *which) or '{"blockdevices":[]}')["blockdevices"]
+
+
+def disks(*which, kind="disk"):
     """Every disk Upario can go on. The drive it runs from is never one of them."""
-    look = lambda *a: json.loads(backend.run("lsblk", "-J", "-b", "-o", "PATH,TYPE,SIZE,RO,MODEL,TRAN,FSTYPE,PARTTYPE,PARTFLAGS,MOUNTPOINTS", *a) or '{"blockdevices":[]}')["blockdevices"]
     found = []
-    for d in look():
+    for d in look(*which):
         kids = d.get("children") or []
         inside = lambda l: [x for k in l for x in (k, *inside(k.get("children") or []))]
         all_ = [d, *inside(kids)]
         mounts = [m for x in all_ for m in x.get("mountpoints") or [] if m]
-        if d["type"] != "disk" or d["ro"] or d["size"] < 12 * GB or d["path"].startswith(("/dev/zram", "/dev/fd", "/dev/nbd")) or any(m.startswith(("/run/live", "/lib/live", "/usr/lib/live")) for m in mounts):
+        if d["type"] != kind or d["ro"] or d["size"] < 12 * GB or d["path"].startswith(("/dev/zram", "/dev/fd", "/dev/nbd")) or any(m.startswith(("/run/live", "/lib/live", "/usr/lib/live")) for m in mounts):
             continue
         # A disk with Windows has its own small partition on it, or on older computers one that starts. Others with the same kind of files are only storage.
         own = any((x.get("parttype") or "").lower() == "e3c9e316-0b5c-4db8-817d-f92df00215ae" for x in kids)
@@ -163,7 +182,7 @@ def log():
 plain = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in ("network", "wifi_scan", "wifi_join", "wifi_power", "licence", "activate", "begin_trial")}
 shell.ASYNC = {**plain, "start": lambda s: start(), "disks": lambda s: disks(), "days": lambda s: days(), "keys": lambda s, *a: keys(*a), "clock": lambda s, tz: backend.set_zone(tz),
                "look": lambda s, dark: backend.theme(dark), "log": lambda s: log(), "power": lambda s, what: restart(s), "board": lambda s, on: s.keyboard(on, on)}
-shell.MAIN = {"install": lambda s, plan, how: s.install(plan, how), "leave": lambda s: s.leave()}
+shell.MAIN = {"install": lambda s, plan, how: s.install(plan, how), "leave": lambda s: s.leave(), "shown": lambda s: s.shown()}
 
 if __name__ == "__main__":
     signal.signal(signal.SIGINT, signal.SIG_DFL)

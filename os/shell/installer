@@ -115,6 +115,7 @@ def plan(text):
         raise Stop("The password needs 8 letters or more.")
     out["hash"] = scramble(word)
     out["disk"], out["size"] = a.get("disk") or "", a.get("size") or 0
+    out["need"] = max(NEED, int(a.get("need") or 0))
     out["display"] = {k: str(v) for k, v in (a.get("display") or {}).items() if k in ("DISPLAY", "XAUTHORITY")}
     return out
 
@@ -475,11 +476,11 @@ def undo(root):
 
 
 # ---------- next to another system, or divided by hand ----------
-def hand(p):
-    """Calamares asks only about the disk. Everything else was answered already, and `answers` puts it in."""
-    conf = "/run/updraft/calamares"
+def disk_only(conf, need, program="/usr/share/calamares", ours="/etc/calamares"):
+    """Settings with which Calamares asks only about the disk."""
     shutil.rmtree(conf, ignore_errors=True)
-    shutil.copytree("/etc/calamares", conf)
+    shutil.copytree(program, conf)  # told to look in one folder, it looks nowhere else
+    shutil.copytree(ours, conf, dirs_exist_ok=True)
     text = open(conf + "/settings.conf").read()
     text = re.sub(r"^sequence:.*?(?=^branding:)", """- id: upario
   module: shellprocess
@@ -491,6 +492,14 @@ sequence:
     text = re.sub(r"^quit-at-end:.*$", "quit-at-end: true", text, flags=re.M)
     write(conf + "/settings.conf", text)
     write(conf + "/modules/shellprocess-upario.conf", '---\ndontChroot: true\ntimeout: 7200\nscript:\n- "/usr/lib/updraft/installer answers ${ROOT}"\n')
+    part = conf + "/modules/partition.conf"
+    write(part, re.sub(r"^requiredStorage:.*$", f"requiredStorage: {need / (1 << 30):.1f}", open(part).read(), flags=re.M))
+
+
+def hand(p):
+    """The disk is divided in Calamares. Everything else was answered already, and `answers` puts it in."""
+    conf = "/run/updraft/calamares"
+    disk_only(conf, p["need"])
     for f in (NOTE + ".done", NOTE):
         if os.path.exists(f):
             os.remove(f)

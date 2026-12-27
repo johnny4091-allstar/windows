@@ -53,6 +53,47 @@ same("German with letters", [x[-1] for x in L("de_DE", "every")], ["firefox-esr-
 same("Brazilian before Portuguese", L("pt_BR")[0], ["firefox-esr-l10n-pt-br", "firefox-esr-l10n-pt"])
 same("letters for Japanese", "fonts-noto-cjk" in L("ja_JP"), True)
 
+# ---------- which disks the setup shows ----------
+import ast
+tree = ast.parse((HERE.parent / "shell/setup").read_text())
+ask = {"json": json, "GB": 1 << 30, "backend": type("B", (), {"run": staticmethod(lambda *c: subprocess.run(c, capture_output=True, text=True).stdout)})}
+exec(compile(ast.Module([n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in ("look", "disks")], []), "setup", "exec"), ask)
+part = lambda path, size, **k: {"path": path, "type": "part", "size": size << 20, "ro": False, **k}
+disk = lambda path, *kids, size=500 << 30, **k: {"path": path, "type": "disk", "size": size, "ro": False, "mountpoints": [None], "children": list(kids), **k}
+own = part("/dev/a2", 16, parttype="E3C9E316-0B5C-4DB8-817D-F92DF00215AE")
+real, ask["look"] = ask["look"], lambda *_: [disk("/dev/a", part("/dev/a1", 100, fstype="vfat"), own, part("/dev/a3", 400000, fstype="ntfs"), model="Good_SSD"), disk("/dev/b", own, part("/dev/b3", 400000, fstype="BitLocker")), disk("/dev/c", part("/dev/c1", 400000, fstype="ntfs"), tran="usb"),
+    disk("/dev/d", part("/dev/d1", 1200, fstype="iso9660", mountpoints=["/run/live/medium"]), tran="usb"), disk("/dev/e", {**part("/dev/e1", 400000), "children": [{"path": "/dev/mapper/x", "type": "crypt", "size": 1, "mountpoints": ["/run/live/persistence/e1"]}]}), disk("/dev/f", size=8 << 30), disk("/dev/g")]
+same("Windows, a locked Windows, a disk with files, an empty one; never the drive it runs from", {d["path"]: (d["win"], d["parts"], d["usb"]) for d in ask["disks"]()}, {"/dev/a": ("yes", 3, False), "/dev/b": ("locked", 2, False), "/dev/g": ("", 0, False), "/dev/c": ("", 1, True)})
+ask["look"] = real
+if os.geteuid() == 0:
+    # The same with the real lsblk, and a disk as an older Windows leaves it: a file that Linux takes for a disk.
+    import struct
+    image, start, size = T / "windows.img", 2048, 18 << 21
+    with open(image, "wb") as f:
+        f.truncate(20 << 30)
+        f.seek(446)
+        f.write(struct.pack("<B3sB3sII", 0x80, b"\0" * 3, 7, b"\0" * 3, start, size) + b"\0" * 48 + b"\x55\xaa")
+        f.seek(start * 512)
+        f.write((b"\xebR\x90NTFS    " + struct.pack("<HB", 512, 8)).ljust(40, b"\0") + struct.pack("<QQQb3xb3xQ", size - 1, 4, 8, -10, 1, 0x1234) + b"\0" * 430 + b"\x55\xaa")
+        for record in range(4):
+            f.seek(start * 512 + 4 * 4096 + record * 1024)
+            f.write(b"FILE".ljust(20, b"\0") + struct.pack("<H", 56) + b"\0" * 34 + b"\xff" * 4)
+    loop = subprocess.run(["losetup", "-fP", "--show", image], capture_output=True, text=True).stdout.strip()
+    subprocess.run(["partx", "-a", loop], capture_output=True)  # not every kernel looks for these by itself
+
+    def seen(*which):
+        """What is inside a partition comes from udev. Where that does not run, blkid says the same."""
+        found = real(*which)
+        for x in [k for d in found for k in d.get("children", [])]:
+            says = dict(l.split("=", 1) for l in subprocess.run(["blkid", "-p", "-o", "export", x["path"]], capture_output=True, text=True).stdout.split("\n") if "=" in l)
+            x["fstype"], x["partflags"] = x["fstype"] or says.get("TYPE"), x["partflags"] or says.get("PART_ENTRY_FLAGS")
+        return found
+    ask["look"] = seen
+    try:
+        same("a disk with Windows, seen by the real lsblk", [(d["path"], d["win"], d["parts"]) for d in ask["disks"](loop, kind="loop")], [(loop, "yes", 1)])
+    finally:
+        subprocess.run(["losetup", "-d", loop])
+
 # ---------- the ring ----------
 import contextlib, io, time
 out = io.StringIO()
@@ -69,6 +110,19 @@ new = T / "new"
 os.symlink("/run/x", new / "etc/abs"), os.symlink("../run/x", new / "etc/rel"), os.symlink("../../../../../etc", new / "etc/out")
 same("a link stays in the new system", [i.inside(str(new), "/etc/abs/f"), i.inside(str(new), "/etc/rel/f")], [str(new / "run/x/f")] * 2)
 stops("a link that leads out", i.inside, str(new), "/etc/out/passwd")
+
+# ---------- dividing the disk by hand ----------
+import re
+(T / "program/qml/calamares").mkdir(parents=True), (T / "program/branding/default").mkdir(parents=True)
+i.disk_only(str(T / "conf"), i.plan(json.dumps({**GOOD, "need": 20 << 30}))["need"], str(T / "program"), str(HERE.parent / "files/etc/calamares"))
+text = (T / "conf/settings.conf").read_text()
+same("the program finds its own screens and ours", [(T / "conf" / d).is_dir() for d in ("qml/calamares", "branding/default", "branding/updraft", "modules")], [True] * 4)
+same("it asks about the disk and nothing else", re.findall(r"show: *\[(.*)\]", text), [" partition, summary "])
+same("every step has its settings", [c for c in re.findall(r"config: *(\S+)", text) if not (T / "conf/modules" / c).is_file()], [])
+same("every step is known", [x for x in re.findall(r"shellprocess@(\w+)", text) if f"- id: {x}\n" not in text], [])
+same("it knows how much room the kits need, with a point, or it never offers to go next to Windows", re.findall(r"^requiredStorage: *(.*)$", (T / "conf/modules/partition.conf").read_text(), re.M), ["20.0"])
+same("and without kits", [p["need"], re.findall(r"^requiredStorage: *(.*)$", (HERE.parent / "files/etc/calamares/modules/partition.conf").read_text(), re.M)], [i.NEED, ["12.0"]])
+same("it closes by itself", re.findall(r"^quit-at-end: *(\w+)", text, re.M), ["true"])
 
 # ---------- a disk that is a file ----------
 stops("a disk that is not there", i.the_disk, {"disk": "/dev/none", "size": 0})
