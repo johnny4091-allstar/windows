@@ -7,7 +7,7 @@ let native=[], programs=[];
 
 /* ---------- starting state: no sample files, uploads or networks ---------- */
 const DP=D0;
-D0=()=>({...DP(),fs:[{id:'docs',name:'Notes',kind:'folder',parent:'home',size:0,data:''},{id:'d1',name:'Welcome',kind:'doc',parent:'docs',size:.01,data:'Welcome to Updraft.\n\nThe launcher is at the top of the rail. Press the Windows key to open it.\nPress the clock for Wi-Fi, sound, battery and notifications.\nApp Depot adds apps, games, widgets and wallpapers. What you add appears on the desktop and in the launcher.'}],
+D0=()=>({...DP(),fs:[{id:'docs',name:'Notes',kind:'folder',parent:'home',size:0,data:''},{id:'d1',name:'Welcome',kind:'doc',parent:'docs',size:.01,data:'Welcome to Upario.\n\nThe launcher is at the top of the rail. Press the Windows key to open it.\nPress the clock for Wi-Fi, sound, battery and notifications.\nApp Depot adds apps, games, widgets and wallpapers. What you add appears on the desktop and in the launcher.'}],
   queue:[],start:[],user:'',wifi:{on:false,net:'',known:[]},bt:{on:false,dev:[]},vol:50,off:[],side:'left',theme:'light'});
 S=D0();
 batt.none=true;
@@ -17,7 +17,7 @@ Object.assign(ART,{
   video:SVG('#7b478e','#472057',`<rect ${H} x="10.500" y="13.500" width="27" height="21" rx="4"/><path ${W} d="M20.500 18.800v10.400a1.300 1.300 0 0 0 2 1.100l8.300-5.200a1.300 1.300 0 0 0 0-2.200l-8.300-5.200a1.300 1.300 0 0 0-2 1.100Z"/>`),
   pdf:SVG('#c0483a','#7c2218',`<path ${W} d="M14.500 14a3 3 0 0 1 3-3h9.300l6.700 6.700V34a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3Z"/><path fill="none" stroke="#7c2218" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" d="M19 24.500h10M19 29h10M19 33h6"/>`),
   shot:SVG('#2f7d5a','#14452f',`<path ${W} d="M12 19.500a3 3 0 0 1 3-3h3l1.600-2.600a2 2 0 0 1 1.700-.9h5.400a2 2 0 0 1 1.700.9l1.600 2.600h3a3 3 0 0 1 3 3V32a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3Z"/><circle cx="24" cy="25.500" r="5" fill="#14452f"/>`),
-  setup:SVG('#17938b','#075b58',`<path ${L} opacity=".5" stroke-width="3" d="M13 29.500V32a3.500 3.500 0 0 0 3.500 3.500h15A3.500 3.500 0 0 0 35 32v-2.500"/><path ${L} stroke-width="3.400" d="M24 12.500V28M17.500 21.700 24 28.200l6.500-6.500"/>`)});
+  setup:SVG('#2f78ff','#1c33c4',`<path ${L} opacity=".5" stroke-width="3" d="M13 29.500V32a3.500 3.500 0 0 0 3.500 3.500h15A3.500 3.500 0 0 0 35 32v-2.500"/><path ${L} stroke-width="3.400" d="M24 12.500V28M17.500 21.700 24 28.200l6.500-6.500"/>`)});
 Object.assign(APPS,{
   files:{t:'Files',d:'Your files and folders',prog:'thunar.desktop'},
   web:{t:'Firefox',d:'Browse the web',prog:'firefox-esr.desktop'},
@@ -27,7 +27,7 @@ Object.assign(APPS,{
   pdf:{t:'Documents',d:'Read PDF files',prog:'atril.desktop'},
   term:{t:'Terminal',d:'Type commands',prog:'xfce4-terminal.desktop'},
   shot:{t:'Screenshot',d:'Capture the screen',prog:'xfce4-screenshooter.desktop'},
-  setup:{t:'Install Updraft',d:'Put Updraft on this computer',prog:'updraft-install.desktop'}});
+  setup:{t:'Install Upario',d:'Put Upario on this computer',prog:'updraft-install.desktop'}});
 for(const k of ['lift','identity','desk'])delete APPS[k];
 ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','activity','drift','tide','ridge',...MORE);
 PIN.splice(0,PIN.length,'files','web','settings','store','games','notes','calendar');
@@ -35,7 +35,7 @@ CORE.splice(0,CORE.length,'settings','store','activity');APPS.activity.c='tools'
 APPS.notes.d='Quick notes, saved as you type';
 usable=k=>!!APPS[k]&&!S.off.includes(k)&&(!APPS[k].add||S.on.includes(k))&&(k!=='setup'||INFO.live)&&(!APPS[k].prog||programs.some(p=>p.id===APPS[k].prog));
 const ours=new Set(Object.values(APPS).map(a=>a.prog).filter(Boolean));
-/* Programs from App Depot, by the name of their menu entry. Their logos come with Updraft, so they are there the moment a program is. */
+/* Programs from App Depot, by the name of their menu entry. Their logos come with Upario, so they are there the moment a program is. */
 const BY=Object.fromEntries(PROGRAMS.filter(p=>p.app).map(p=>[p.app,p])),again={};
 const pic=k=>{const id=APPS[k]?.prog||k;return APPS[k]&&ART[k]?ic(k):BY[id]?logoOf(BY[id]):`<img src="updraft://icon/${encodeURIComponent(id.startsWith('xid:')?'application-x-executable':id)}?${again[id]||0}" alt="">`};
 /* Put new content in a box but keep the pictures that are already there, so logos never blink while they load again. */
@@ -120,7 +120,7 @@ look=()=>{LOOK();const dark=isDark();if(dark!==darkWas){darkWas=dark;call('theme
 const BAR=statusBar;
 /* Licence keys count only once the maker switches them on. Updates work without them. */
 function keysOn(){return !!INFO.ready&&cloud.store.keys===true}
-statusBar=()=>{BAR();const n=$('#note'),t=INFO.live?'Trying Updraft. Nothing is saved until you install it.':keysOn()&&!licensed()?(trialLeft()>0?`Trial: ${trialLeft()} ${trialLeft()===1?'day':'days'} left`:'Not activated'):'';if(n.textContent!==t)n.textContent=t;if(n.hidden!==!t){n.hidden=!t;shape()}};
+statusBar=()=>{BAR();const n=$('#note'),t=INFO.live?'Trying Upario. Nothing is saved until you install it.':keysOn()&&!licensed()?(trialLeft()>0?`Trial: ${trialLeft()} ${trialLeft()===1?'day':'days'} left`:'Not activated'):'';if(n.textContent!==t)n.textContent=t;if(n.hidden!==!t){n.hidden=!t;shape()}};
 $('#note').onclick=()=>INFO.live?openApp('setup'):openApp('settings','licence');
 
 /* ---------- machine state ---------- */

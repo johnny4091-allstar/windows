@@ -1,4 +1,4 @@
-# The desktop as one Debian package. Updates to Updraft ship as a newer copy of this file.
+# The desktop as one Debian package. Updates to Upario ship as a newer copy of this file.
 P="$WORK/pkg"; rm -rf "$P"; mkdir -p "$P/DEBIAN"
 cp -r "$HERE/files/." "$P/"
 node "$HERE/assets.mjs" "$P"
@@ -17,12 +17,12 @@ install -m644 "$ROOT/preview/style.css" "$HERE"/shell/*.js "$HERE"/shell/*.css "
 # The page runs all its scripts together, so check them together: one name used twice would leave an empty desktop.
 (cd "$P/usr/share/updraft/shell" && grep -o 'src="[a-z-]*\.js"' index.html | cut -d'"' -f2 | xargs cat > "$WORK/all.js") && node --check "$WORK/all.js"
 install -m644 "$HERE/fonts/"*.ttf "$P/usr/share/fonts/truetype/updraft/"
-ln -s "../../fonts/truetype/updraft/HankenGrotesk[wght].ttf" "$P/usr/share/updraft/shell/hanken-grotesk.ttf"
-{ printf 'Updraft desktop: written for this project.\n\nHanken Grotesk font:\n\n'; cat "$HERE/fonts/OFL.txt"; } > "$P/usr/share/doc/updraft-desktop/copyright"
+ln -s "../../fonts/truetype/updraft/Outfit[wght].ttf" "$P/usr/share/updraft/shell/outfit.ttf"
+{ printf 'Upario desktop: written for this project.\n\nOutfit font, and Upario Installer, which is the same font in the two fixed weights the installer can use:\n\n'; cat "$HERE/fonts/OFL.txt"; } > "$P/usr/share/doc/updraft-desktop/copyright"
 sed -i "s/@VERSION@/$VERSION/g" "$P/etc/calamares/branding/updraft/branding.desc"
 cat > "$P/usr/lib/os-release" <<EOF
-PRETTY_NAME="Updraft $VERSION"
-NAME="Updraft"
+PRETTY_NAME="Upario $VERSION"
+NAME="Upario"
 VERSION_ID="$VERSION"
 VERSION="$VERSION"
 VERSION_CODENAME=trixie
@@ -34,14 +34,14 @@ cat > "$P/DEBIAN/control" <<EOF
 Package: updraft-desktop
 Version: $VERSION
 Architecture: all
-Maintainer: Updraft <updraft@localhost>
+Maintainer: Upario <updraft@localhost>
 Section: x11
 Priority: optional
 Depends: python3, python3-gi, python3-cryptography, python3-cairo, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-webkit2-4.1, gir1.2-wnck-3.0, xfwm4, xfce4-settings, xfconf, lightdm, lightdm-gtk-greeter, light-locker, lxpolkit, pkexec, network-manager, bluez, wireplumber, brightnessctl, power-profiles-daemon, redshift, x11-utils, x11-xserver-utils, libglib2.0-bin, plymouth, unattended-upgrades
 Provides: notification-daemon
 Conflicts: notification-daemon
 Replaces: notification-daemon
-Description: The Updraft desktop, theme, installer settings and updater
+Description: The Upario desktop, theme, installer settings and updater
 EOF
 (cd "$P" && find etc -type f | sed 's|^|/|') > "$P/DEBIAN/conffiles"
 cat > "$P/DEBIAN/preinst" <<'EOF'
@@ -60,6 +60,8 @@ plymouth-set-default-theme updraft || true
 fc-cache -f || true
 gtk-update-icon-cache -q -f /usr/share/icons/Updraft || true
 gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
+# Until 0.4.0 the start-up screens carried another name and logo. Computers that already have them get the new ones now.
+if [ -n "$2" ] && dpkg --compare-versions "$2" lt 0.4.0; then update-initramfs -u || true; [ ! -e /boot/grub/grub.cfg ] || update-grub || true; fi
 EOF
 printf 'interest-noawait %s\n' /usr/lib/shim /usr/lib/grub/x86_64-efi-signed > "$P/DEBIAN/triggers"
 cat > "$P/DEBIAN/postrm" <<'EOF'
@@ -71,5 +73,5 @@ EOF
 chmod 755 "$P/DEBIAN/"p*; chmod -R u=rwX,go=rX "$P"
 DEB="$WORK/updraft-desktop_${VERSION}_all.deb"
 dpkg-deb --root-owner-group -Zxz -b "$P" "$DEB"
-# The icon for Updraft Setup on Windows.
+# The icon for Upario Setup on Windows.
 rsvg-convert -w 256 -h 256 "$P/usr/share/icons/hicolor/scalable/apps/updraft.svg" | convert png:- -define icon:auto-resize=256,64,48,32,24,16 "$WORK/updraft.ico"

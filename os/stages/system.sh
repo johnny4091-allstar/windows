@@ -27,7 +27,7 @@ apt-get install -y -q --no-install-recommends $(cat /tmp/packages)
 apt-get dist-upgrade -y -q
 apt-get install -y -q --no-install-recommends -o Dpkg::Options::=--force-confold /tmp/desktop.deb
 echo 'en_US.UTF-8 UTF-8' > /etc/locale.gen; locale-gen; update-locale LANG=en_US.UTF-8
-echo updraft > /etc/hostname; printf '127.0.0.1\tlocalhost\n127.0.1.1\tupdraft\n' > /etc/hosts
+echo upario > /etc/hostname; printf '127.0.0.1\tlocalhost\n127.0.1.1\tupario\n' > /etc/hosts
 echo RESUME=none > /etc/initramfs-tools/conf.d/resume
 systemctl enable lightdm NetworkManager bluetooth power-profiles-daemon systemd-timesyncd
 systemctl set-default graphical.target

@@ -1,7 +1,7 @@
 #!/bin/bash
-# Builds the Updraft ISO. Run as root on Debian or Ubuntu:  sudo os/build.sh [stage...]
+# Builds the Upario ISO. Run as root on Debian or Ubuntu:  sudo os/build.sh [stage...]
 # Stages: base (download Debian packages), deb (package the desktop), system (put them together), iso
-# Only when named: setup (Updraft Setup for Windows, with the ISO inside; needs the .NET SDK and python3, not root)
+# Only when named: setup (Upario Setup for Windows, with the ISO inside; needs the .NET SDK and python3, not root)
 # Needs: mmdebstrap debian-archive-keyring xorriso squashfs-tools mtools dosfstools librsvg2-bin imagemagick grub-common dpkg-dev nodejs
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(dirname "$HERE")

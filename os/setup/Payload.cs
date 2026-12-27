@@ -1,4 +1,4 @@
-// Finds the Updraft ISO that travels inside this program, and reads files out of it.
+// Finds the Upario ISO that travels inside this program, and reads files out of it.
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -6,7 +6,7 @@ using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 
-namespace Updraft
+namespace Upario
 {
     // Layout after the program itself: "UPDRAFT-ISO-1", 3 zero bytes, 8 bytes length, 32 bytes SHA-256, padding to 4096, then the ISO.
     // It sits right after the last program section, not at the end of the file, so a signature can still be added afterwards.
@@ -48,12 +48,12 @@ namespace Updraft
                 {
                     long length = BitConverter.ToInt64(head, 16);
                     if (length > 0 && f.Length >= end + Head + length) return new Payload(f, end + Head, length, head.Skip(24).Take(32).ToArray());
-                    throw new InvalidDataException("The download is not complete. Please download Updraft Setup again.");
+                    throw new InvalidDataException("The download is not complete. Please download Upario Setup again.");
                 }
             }
             catch { f.Dispose(); throw; }
             f.Dispose();
-            throw new InvalidDataException("This copy of Updraft Setup does not contain Updraft. Please download it again.");
+            throw new InvalidDataException("This copy of Upario Setup does not contain Upario. Please download it again.");
         }
 
         public static int ReadFull(Stream s, byte[] b, int at, int count)
@@ -78,7 +78,7 @@ namespace Updraft
                 var b = new byte[4 << 20]; long at = 0; int n;
                 while ((n = Read(at, b, b.Length)) > 0) { if (stop()) throw new OperationCanceledException(); sha.TransformBlock(b, 0, n, null, 0); at += n; progress(at); }
                 sha.TransformFinalBlock(b, 0, 0);
-                if (!sha.Hash.SequenceEqual(Hash)) throw new InvalidDataException("The download is damaged. Please download Updraft Setup again.");
+                if (!sha.Hash.SequenceEqual(Hash)) throw new InvalidDataException("The download is damaged. Please download Upario Setup again.");
             }
         }
 
@@ -94,13 +94,13 @@ namespace Updraft
                 if (Encoding.ASCII.GetString(sector, 1, 5) != "CD001" || sector[0] == 255) break;
                 if (sector[0] == 2 && sector[88] == 0x25 && sector[89] == 0x2f) { root = BitConverter.ToUInt32(sector, 156 + 2); size = BitConverter.ToUInt32(sector, 156 + 10); }
             }
-            if (root < 0) throw new InvalidDataException("The Updraft files could not be read.");
+            if (root < 0) throw new InvalidDataException("The Upario files could not be read.");
             var all = new List<Item>(); Walk(root * 2048, size, "", all, 0); return all;
         }
 
         void Walk(long at, long size, string dir, List<Item> all, int depth)
         {
-            if (depth > 12 || size > 1 << 24) throw new InvalidDataException("The Updraft files could not be read.");
+            if (depth > 12 || size > 1 << 24) throw new InvalidDataException("The Upario files could not be read.");
             var b = new byte[size]; Read(at, b, b.Length);
             for (int p = 0; p < b.Length;)
             {
@@ -110,7 +110,7 @@ namespace Updraft
                 if (!(nameLen == 1 && b[p + 33] <= 1))
                 {
                     string name = Encoding.BigEndianUnicode.GetString(b, p + 33, nameLen); int semi = name.LastIndexOf(';'); if (semi > 0) name = name.Substring(0, semi);
-                    if (name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name == "..") throw new InvalidDataException("The Updraft files could not be read.");
+                    if (name.IndexOfAny(new[] { '/', '\\', ':' }) >= 0 || name == "..") throw new InvalidDataException("The Upario files could not be read.");
                     if (folder) Walk(from, bytes, dir + name + "/", all, depth + 1); else all.Add(new Item { Path = dir + name, At = from, Size = bytes });
                 }
                 p += len;
@@ -131,7 +131,7 @@ namespace Updraft
                 string to = Path.Combine(folder, f.Path.Replace('/', Path.DirectorySeparatorChar)); Directory.CreateDirectory(Path.GetDirectoryName(to));
                 byte[] want;
                 if (f.Path == "boot/grub/grub.cfg")
-                {   // Started from this disk, Updraft first copies itself into memory, so the installer is free to use the whole disk.
+                {   // Started from this disk, Upario first copies itself into memory, so the installer is free to use the whole disk.
                     var text = Encoding.UTF8.GetBytes(DiskMenu(Text(f))); File.WriteAllBytes(to, text); done += f.Size * 2;
                     if (!File.ReadAllBytes(to).SequenceEqual(text)) throw new IOException("A file did not copy correctly. Please try again.");
                     continue;
@@ -142,7 +142,7 @@ namespace Updraft
                     for (long at = 0; at < f.Size;)
                     {
                         if (stop()) throw new OperationCanceledException();
-                        int n = Read(f.At + at, b, (int)Math.Min(b.Length, f.Size - at)); if (n == 0) throw new EndOfStreamException("The download is not complete. Please download Updraft Setup again.");
+                        int n = Read(f.At + at, b, (int)Math.Min(b.Length, f.Size - at)); if (n == 0) throw new EndOfStreamException("The download is not complete. Please download Upario Setup again.");
                         w.Write(b, 0, n); sha.TransformBlock(b, 0, n, null, 0); at += n; done += n; progress(done, total);
                     }
                     sha.TransformFinalBlock(b, 0, 0); want = sha.Hash;

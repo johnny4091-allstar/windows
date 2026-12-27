@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the Updraft desktop. Chosen on the sign-in screen, or automatically when running from the drive.
+# Starts the Upario desktop. Chosen on the sign-in screen, or automatically when running from the drive.
 export XDG_CURRENT_DESKTOP=Updraft XDG_SESSION_DESKTOP=updraft DESKTOP_SESSION=updraft
 export XDG_CONFIG_DIRS=/etc/xdg/updraft:/etc/xdg
 # Programs added from Flathub keep their menu entries in a folder of their own.
@@ -7,7 +7,7 @@ export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:/var/lib/fla
 export GTK_OVERLAY_SCROLLING=1 QT_QPA_PLATFORMTHEME=gtk3 MOZ_USE_XINPUT2=1
 dbus-update-activation-environment --systemd --all 2>/dev/null
 xdg-user-dirs-update
-xsetroot -solid '#07383c'
+xsetroot -solid '#080e30'
 xfsettingsd &
 xfwm4 --replace &
 lxpolkit &
@@ -17,7 +17,7 @@ if [ -d /run/live/medium ]; then
 else
   light-locker --lock-on-suspend --late-locking &
 fi
-# "Install Updraft" in the start-up menu, and Updraft Setup, open the installer straight away.
+# "Install Upario" in the start-up menu, and Upario Setup, open the installer straight away.
 if [ -d /run/live/medium ] && grep -qw updraft.install /proc/cmdline; then (sleep 6; exec updraft-install) & fi
 n=0
 while [ $n -lt 5 ]; do
@@ -27,4 +27,4 @@ while [ $n -lt 5 ]; do
   # Restart after a crash, but give up if it keeps failing right away.
   if [ $(($(date +%s) - began)) -gt 60 ]; then n=0; else n=$((n + 1)); fi
 done
-[ $n -lt 5 ] || xfce4-terminal --title "Updraft could not start its desktop. Details: ~/.xsession-errors"
+[ $n -lt 5 ] || xfce4-terminal --title "Upario could not start its desktop. Details: ~/.xsession-errors"

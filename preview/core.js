@@ -1,27 +1,29 @@
 /* State, windows and the shell: rail, desktop, launcher, quick panel, notifications, lock and start-up. */
 const FS0=[['docs','Documents','folder'],['dl','Downloads','folder'],['pics','Pictures','folder'],['mus','Music','folder'],['vids','Videos','folder'],
  ['d1','Welcome','doc','home',.01,'Welcome aboard.\n\nEverything here is clickable. Drag windows to an edge to snap them, right-click files for more actions, and open Settings for Wi-Fi, battery, updates and your licence.'],
- ['d2','Logo ideas','doc','docs',.01,'Shapes to try\n- a U with one stem rising\n- a hex ring\n- a plain monogram\n\nKeep it readable at 16 pixels.'],
+ ['d2','Logo ideas','doc','docs',.01,'Shapes to try\n- a sun over a wave\n- a hex ring\n- a plain monogram\n\nKeep it readable at 16 pixels.'],
  ['d3','Release checklist','doc','docs',.01,'Before a first ISO\n1. Pick the name and check trademarks\n2. Finish the icon set\n3. Build the image and boot it in a virtual machine\n4. Test Wi-Fi, sound and sleep on real laptops'],
  ['d4','Icon sources.zip','zip','docs',84],['w1','Driver notes','doc','dl',.02,'Laptops to test\n- one Intel Wi-Fi model\n- one Realtek Wi-Fi model\n- one with an NVIDIA graphics card'],
  ['m1','Slow Rise','audio','mus',3.1,'0'],['m2','Night Shift','audio','mus',3.4,'1'],['m3','Tideline','audio','mus',2.9,'2'],
- ['p1','Current','image','pics',6.2,'current'],['p2','Ember','image','pics',5.8,'ember'],['p3','Midnight','image','pics',4.9,'midnight'],
+ ['p1','Sunrise','image','pics',6.2,'current'],['p2','Ember','image','pics',5.8,'ember'],['p3','Midnight','image','pics',4.9,'midnight'],
  ['v1','Launch film.mp4','film','vids',1840],['v2','Desk tour.mp4','film','vids',412]]
  .map(([id,name,kind,parent='home',size=0,data=''])=>({id,name,kind,parent,size,data}));
-let D0=()=>({v:2,name:'Updraft',mark:'rise',logo:'',color:'#0b6b68',theme:'',paper:'auto',side:'left',mono:false,fs:structuredClone(FS0),
+let D0=()=>({v:3,name:'Upario',mark:'rise',logo:'',color:'#2b4df5',theme:'',paper:'auto',side:'left',mono:false,fs:structuredClone(FS0),
  line:{cap:40,rtt:60,loss:.1},boost:true,queue:[{id:1,name:'Launch film.mp4',kind:'film',size:1840,done:742},{id:2,name:'Icon sources.zip',kind:'zip',size:84,done:0},{id:3,name:'Ember',kind:'image',size:5.8,done:0}],
  user:'You',pin:'',wifi:{on:true,net:'Harbour',known:['Harbour']},bt:{on:true,dev:['Keyboard']},air:false,saver:false,warm:false,focus:false,vol:60,bright:100,
  h24:false,text:1,contrast:false,calm:false,start:['settings'],off:[],on:[],icons:[],fresh:[],addons:[],apps:{},shape:'',events:[],games:{},view:'grid',sort:'name',
  inst:[],auto:true,pauseTill:0,lic:null,first:Date.now()});
 let S=D0(), saveFailed=false;
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));saveFailed=false;return true}catch{if(!saveFailed){saveFailed=true;toast('Storage is full','Recent changes may not be kept. Delete some pictures to make room.')}return false}};
-const upgrade=o=>{const s={...D0(),...o};if((o.v||1)<2){for(const f of FS0)if(!s.fs.some(x=>x.id===f.id)&&['dl','mus','w1','m1','m2','m3'].includes(f.id))s.fs.push({...f});s.v=2}return s};
+const upgrade=o=>{const s={...D0(),...o,v:o.v||1};if((o.v||1)<2){for(const f of FS0)if(!s.fs.some(x=>x.id===f.id)&&['dl','mus','w1','m1','m2','m3'].includes(f.id))s.fs.push({...f});s.v=2}
+  /* Until version 0.4 the system was called Updraft and was teal. Someone's own name or colour stays. */
+  if(s.v<3){if(s.name==='Updraft')s.name='Upario';if(s.color==='#0b6b68')s.color='#2b4df5';for(const f of s.fs)if(f.id==='d1'&&f.data)f.data=f.data.replace('Welcome to Updraft.','Welcome to Upario.');s.v=3}return s};
 const kids=p=>S.fs.filter(f=>f.parent===p), byId=i=>S.fs.find(f=>f.id===i), binned=f=>{while(f){if(f.parent==='bin')return true;f=byId(f.parent)}return false};
 const icon=f=>f.kind==='image'&&f.data.startsWith('data:')?`<img src="${esc(f.data)}" alt="">`:KIND[f.kind]||KIND.file;
 const wallOf=p=>S.inst.map(r=>r.wall&&{...r.wall,id:'rel:'+r.version}).find(w=>w&&w.id===p);
 const picOf=p=>{if(!p.startsWith('img:'))return'';const d=byId(p.slice(4))?.data||'';return d.startsWith('data:image/')?d:''};
 const logo=(c,k)=>S.logo?`<img src="${esc(S.logo)}" alt="">`:mark(S.mark,c,k);
-const lockup=()=>`<div class="lock">${logo('#fff','#0c1a1c')}<span>${esc(S.name)}</span></div>`;
+const lockup=()=>`<div class="lock">${logo('#fff','#0c1a1c')}<span>${S.name==='Upario'?'upario':esc(S.name)}</span></div>`;
 const size=m=>m>=1000?(m/1000).toFixed(1)+' GB':m>=1?Math.round(m*10)/10+' MB':m?Math.max(1,Math.round(m*1000))+' KB':'';
 const isDark=()=>{const c=getComputedStyle(root).colorScheme;return c==='dark'||(c!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches)};
 const paperNow=()=>S.paper==='auto'||(S.paper.startsWith('rel:')&&!wallOf(S.paper))||(S.paper.startsWith('img:')&&!picOf(S.paper))||(S.paper.startsWith('pk:')&&!packOf(S.paper))?(isDark()?'midnight':'current'):S.paper;
@@ -102,7 +104,7 @@ let rail=()=>{const l=[...PIN.filter(usable),...[...wins.keys()].filter(k=>!PIN.
   $('#rail').innerHTML=`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+l.map(k=>`<button class="app ${wins.has(k)?'on':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${k}" aria-label="${APPS[k].t}" title="${APPS[k].t}">${ic(k)}</button>`).join('')};
 $('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go')return $('#launch').hidden?launch():hide();const k=t.dataset.app,w=wins.get(k);hide();if(w&&!w.min&&topWin()===w){w.min=true;put(w);markTop()}else if(w)focusWin(w);else openApp(k)};
 const DESKTOP=['files','games','settings','store','music','sketch','calendar','clock','desk','bin'];
-/* Icons someone added themselves come after the ones Updraft starts with. */
+/* Icons someone added themselves come after the ones Upario starts with. */
 let onDesktop=()=>{const l=(phone()?appList():DESKTOP).filter(k=>k==='bin'||usable(k));return[...l,...S.icons.filter(k=>usable(k)&&!l.includes(k))]};
 let icons=()=>{$('#icons').innerHTML=onDesktop().map(k=>`<button data-app="${k}" class="${S.fresh.includes(k)?'fresh':''}">${ic(k)}<span>${k==='bin'?'Bin':APPS[k].t}</span></button>`).join('')};
 $('#icons').onclick=e=>{const k=e.target.closest('button')?.dataset.app;if(!k)return;if(k==='bin'){APPS.files.go('bin');openApp('files',1)}else openApp(k)};

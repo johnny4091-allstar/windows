@@ -7,7 +7,7 @@ Item {
     Column {
         anchors { left: parent.left; bottom: parent.bottom; margins: 36 }
         spacing: 8
-        Text { text: "Installing Updraft"; color: "white"; font.pixelSize: 30; font.bold: true }
-        Text { text: "This usually takes 5 to 15 minutes. You can leave it running."; color: "#d9f2ea"; font.pixelSize: 16 }
+        Text { text: "Installing Upario"; color: "white"; font.pixelSize: 30; font.bold: true }
+        Text { text: "This usually takes 5 to 15 minutes. You can leave it running."; color: "#dfe4ff"; font.pixelSize: 16 }
     }
 }

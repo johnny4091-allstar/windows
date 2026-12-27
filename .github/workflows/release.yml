@@ -1,7 +1,7 @@
-# The release button: Actions > Release Updraft > Run workflow.
-# It builds the ISO and Updraft Setup for Windows from the code, and publishes both on the Releases page under the number in os/VERSION.
-# Then it uploads the new version to the update site, where every Updraft computer finds it.
-name: Release Updraft
+# The release button: Actions > Release Upario > Run workflow.
+# It builds the ISO and Upario Setup for Windows from the code, and publishes both on the Releases page under the number in os/VERSION.
+# Then it uploads the new version to the update site, where every Upario computer finds it.
+name: Release Upario
 
 on:
   workflow_dispatch:
@@ -63,7 +63,7 @@ jobs:
           '
 
       # One program with the ISO inside: what customers download. The runner already has dotnet.
-      - name: Build Updraft Setup for Windows
+      - name: Build Upario Setup for Windows
         run: os/build.sh setup
 
       - name: Publish on the Releases page
@@ -73,21 +73,21 @@ jobs:
           NOTES: ${{ inputs.notes }}
         run: |
           cd "$WORK"
-          iso="updraft-$VERSION-amd64.iso"
-          sha256sum -c "$iso.sha256" Updraft-Setup.exe.sha256
+          iso="upario-$VERSION-amd64.iso"
+          sha256sum -c "$iso.sha256" Upario-Setup.exe.sha256
           {
             [ -z "$NOTES" ] || printf '%s\n\n' "$NOTES"
-            echo "**On a Windows 10 or 11 PC:** download \`Updraft-Setup.exe\` and open it. It can install Updraft on that computer, or make a USB stick for another one. If Windows says it does not recognize the app, choose More info, then Run anyway."
+            echo "**On a Windows 10 or 11 PC:** download \`Upario-Setup.exe\` and open it. It can install Upario on that computer, or make a USB stick for another one. If Windows says it does not recognize the app, choose More info, then Run anyway."
             echo
             echo "**On a Mac or Linux:** download the ISO and write it to a USB stick with [balenaEtcher](https://etcher.balena.io)."
             echo
             echo "Copy your files somewhere safe first. Replacing Windows deletes everything on that disk."
             echo
-            echo "SHA-256 of \`Updraft-Setup.exe\`: \`$(cut -d' ' -f1 Updraft-Setup.exe.sha256)\`"
+            echo "SHA-256 of \`Upario-Setup.exe\`: \`$(cut -d' ' -f1 Upario-Setup.exe.sha256)\`"
             echo
             echo "SHA-256 of the ISO: \`$(cut -d' ' -f1 "$iso.sha256")\`"
           } > notes.md
-          gh release create "v$VERSION" Updraft-Setup.exe "$iso" Updraft-Setup.exe.sha256 "$iso.sha256" "updraft-desktop_${VERSION}_all.deb" --target "$GITHUB_SHA" --title "Updraft $VERSION" --notes-file notes.md
+          gh release create "v$VERSION" Upario-Setup.exe "$iso" Upario-Setup.exe.sha256 "$iso.sha256" "updraft-desktop_${VERSION}_all.deb" --target "$GITHUB_SHA" --title "Upario $VERSION" --notes-file notes.md
 
   # A job of its own, so "Re-run failed jobs" can repeat the upload without building everything again.
   updates:
@@ -110,5 +110,5 @@ jobs:
           gh release download "v$VERSION" --pattern "updraft-desktop_${VERSION}_all.deb"
           os/updates/send.sh "https://x-access-token:$GH_TOKEN@github.com/$GH_REPO.git" "$VERSION" "updraft-desktop_${VERSION}_all.deb" "$NOTES"
 
-      - name: Wait until Updraft computers can install it
+      - name: Wait until Upario computers can install it
         run: node os/updates/check.mjs os/files/etc/updraft/channel.json "$VERSION" 15

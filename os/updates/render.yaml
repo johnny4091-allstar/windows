@@ -11,7 +11,7 @@ services:
         name: X-Content-Type-Options
         value: nosniff
     envVars:
-      # Render makes this up once and keeps it. Every update is signed with it, and Updraft computers accept nothing else.
+      # Render makes this up once and keeps it. Every update is signed with it, and Upario computers accept nothing else.
       # If this service or this value is deleted, existing computers can no longer be updated.
       - key: SIGNING_SECRET
         generateValue: true

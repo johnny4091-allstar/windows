@@ -1,4 +1,4 @@
-/* App Depot, and the add-ons Updraft brings itself: desktop widgets, wallpaper packs, icon shapes, moving backgrounds and sounds.
+/* App Depot, and the add-ons Upario brings itself: desktop widgets, wallpaper packs, icon shapes, moving backgrounds and sounds.
    The programs of other makers are listed in programs.js. On a real computer native.js installs them; here they can be added to see where they go. */
 
 /* ---------- pictures for things that have no logo of their own ---------- */
@@ -63,11 +63,11 @@ const backdrop=()=>{const d=desktopDoc(),c=d&&$('#fx',d),k=['snow','fireflies'].
     for(const p of FX.p){if(run==='snow'){p.y+=(.0011+p.s*.0022);p.x+=Math.sin(n*.6+p.a)*.0004;if(p.y>1.02){p.y=-.02;p.x=R()}x.globalAlpha=.35+p.s*.5;x.fillStyle='#fff';x.beginPath();x.arc(p.x*W1,p.y*H1,1+p.s*2.4,0,7);x.fill()}
       else{p.x+=Math.sin(n*.31+p.a*3)*.0006;p.y+=Math.cos(n*.27+p.a*5)*.0008;p.x=(p.x+1)%1;p.y=(p.y+1)%1;const l=Math.max(0,Math.sin(n*(.7+p.s*.5)+p.a));x.fillStyle='#ffe08a';x.globalAlpha=l*.16;x.beginPath();x.arc(p.x*W1,p.y*H1,13,0,7);x.fill();x.globalAlpha=l*.9;x.beginPath();x.arc(p.x*W1,p.y*H1,2.2,0,7);x.fill()}}},40)};
 
-/* ---------- the add-ons Updraft brings itself ---------- */
+/* ---------- the add-ons Upario brings itself ---------- */
 const PLUS={
   wclock:{t:'Clock widget',d:'A large clock on the desktop'},wmonth:{t:'Month widget',d:'This month at a glance'},wnote:{t:'Sticky note',d:'Type straight onto the desktop'},wtasks:{t:'Tasks widget',d:'Tick off your list from the desktop',needs:'tasks'},wsystem:{t:'Battery and network widget',d:'Always in view'},wcount:{t:'Countdown widget',d:'Days until your next date',needs:'dates'},
   peaks:{t:'Peaks wallpapers',d:'Three mountain skylines',pack:1},contours:{t:'Contours wallpapers',d:'Map lines in three colours',pack:1},blocks:{t:'Blocks wallpapers',d:'Bold shapes in three palettes',pack:1},
-  shapes:{t:'Icon shapes',d:'Make every Updraft icon round or square'},snow:{t:'Falling snow',d:'Snow drifts down behind your windows',fx:1},fireflies:{t:'Fireflies',d:'Small lights wander over the wallpaper',fx:1},sounds:{t:'Interface sounds',d:'Soft sounds when apps open and close'}};
+  shapes:{t:'Icon shapes',d:'Make every Upario icon round or square'},snow:{t:'Falling snow',d:'Snow drifts down behind your windows',fx:1},fireflies:{t:'Fireflies',d:'Small lights wander over the wallpaper',fx:1},sounds:{t:'Interface sounds',d:'Soft sounds when apps open and close'}};
 const addPlus=k=>{const p=PLUS[k];S.addons=S.addons.filter(x=>x!==k&&!(p.fx&&PLUS[x].fx));S.addons.push(k);if(p.needs&&!S.on.includes(p.needs)){S.on.push(p.needs);S.fresh.push(p.needs)}if(k==='shapes'&&!S.shape)S.shape='round';
   if(p.pack)S.paper=`pk:${k}:${Object.keys(PACKS[k].v)[0]}`;refresh();
   if(p.pack||k==='shapes')toast(p.t+(k==='shapes'?' turned on':' added'),k==='shapes'?'Your icons are round now.':'The first one is on your desktop.','Change',()=>openApp('settings','personal'));
@@ -84,7 +84,7 @@ const LOGOS=Math.ceil(PROGRAMS.filter(p=>p.i!==undefined).length/18)-1;
 let logoOf=p=>p.i===undefined?ic(p.art||'codec'):`<i class="pl" style="background-position:${(p.i%18/17*100).toFixed(3)}% ${(Math.floor(p.i/18)/LOGOS*100).toFixed(3)}%"></i>`;
 /* What a real computer replaces: which programs are there, and how to add, remove and open them. */
 const SHOP={busy:'',pct:0,text:'',ready:true,has:p=>S.on.includes('p:'+p.id),shown:p=>!!p.app,add:p=>addApp('p:'+p.id),drop:p=>dropApp('p:'+p.id),open:p=>openApp('p:'+p.id),
-  foot:'Programs by other makers come from Debian and Flathub, and some are packaged by volunteers. Their names and logos belong to their owners, who are not connected with Updraft.',top:'<p class="soft">In this preview you can add any program to see where it lands on the desktop. Programs by other makers only run on a real Updraft computer.</p>'};
+  foot:'Programs by other makers come from Debian and Flathub, and some are packaged by volunteers. Their names and logos belong to their owners, who are not connected with Upario.',top:'<p class="soft">In this preview you can add any program to see where it lands on the desktop. Programs by other makers only run on a real Upario computer.</p>'};
 const stock=()=>[...ORDER.filter(k=>APPS[k]&&!k.startsWith('p:')&&!APPS[k].prog&&(k!=='desk'||cloud.owner)&&k!=='setup').map(k=>({key:'a:'+k,k,t:APPS[k].t,d:APPS[k].d||'',c:APPS[k].c||'tools',logo:()=>ic(k),on:usable(k),core:CORE.includes(k),ours:true,open:true})),
   ...Object.entries(PLUS).map(([k,p])=>({key:'x:'+k,k,t:p.t,d:p.d,c:'addons',logo:()=>ic(k),on:S.addons.includes(k),ours:true})),
   ...PROGRAMS.map(p=>({key:'g:'+p.id,p,t:p.t,d:p.d,c:p.c,logo:()=>logoOf(p),on:SHOP.has(p),open:SHOP.shown(p),more:[p.size&&'Large download, '+p.size,p.note,p.free===false&&"Has its maker's own terms"].filter(Boolean).join('. ')}))];
@@ -96,9 +96,9 @@ APPS.store={t:'App Depot',w:880,h:640,d:'Add and remove apps and add-ons',draw(b
   const l=stock(),q=w.q.trim(),byId=n=>l.find(i=>i.key==='g:'+n),cat=q?'':w.cat,body=()=>{
     if(!SHOP.ready)return'<p class="soft" role="status">Loading</p>';
     if(q){const r=findIn(l,q);return `<h3>Results for “${esc(q)}”</h3>${r.length?shelves(r.slice(0,60)):none('Nothing by that name. Try a word for what it does, such as “photo” or “music”.')}`}
-    if(cat==='find')return `<div><h3>App Depot</h3><p class="soft">${l.filter(i=>!i.core).length} apps, games and add-ons. What you add appears on your desktop and in the launcher.</p></div>${SHOP.top||''}<section><h4>Made for Updraft</h4>${shelves(['tasks','focus','piano','solitaire','chess','budget'].map(k=>l.find(i=>i.key==='a:'+k)).concat(['wclock','peaks'].map(k=>l.find(i=>i.key==='x:'+k))).filter(Boolean))}</section>${Object.entries(STARS).map(([t,n])=>`<section><h4>${t}</h4>${shelves(n.map(byId).filter(Boolean))}</section>`).join('')}`;
+    if(cat==='find')return `<div><h3>App Depot</h3><p class="soft">${l.filter(i=>!i.core).length} apps, games and add-ons. What you add appears on your desktop and in the launcher.</p></div>${SHOP.top||''}<section><h4>Made for Upario</h4>${shelves(['tasks','focus','piano','solitaire','chess','budget'].map(k=>l.find(i=>i.key==='a:'+k)).concat(['wclock','peaks'].map(k=>l.find(i=>i.key==='x:'+k))).filter(Boolean))}</section>${Object.entries(STARS).map(([t,n])=>`<section><h4>${t}</h4>${shelves(n.map(byId).filter(Boolean))}</section>`).join('')}`;
     const r=cat==='mine'?l.filter(i=>i.on):l.filter(i=>i.c===cat&&!i.core),name=SHOPS.find(s=>s[0]===cat)[1],a=r.filter(i=>i.ours),z=r.filter(i=>!i.ours);
-    return `<div><h3>${name}</h3>${cat==='mine'?'<p class="soft">Everything on this computer that came from App Depot or with Updraft.</p>':''}</div>${cat==='mine'?(z.length?`<section><h4>Added programs</h4>${shelves(z)}</section>`:''):''}${a.length?`<section><h4>${cat==='mine'?'Updraft apps':'Made for Updraft'}</h4>${shelves(a)}</section>`:''}${cat!=='mine'&&z.length?`<section><h4>From other makers</h4>${shelves(z)}</section>`:''}`};
+    return `<div><h3>${name}</h3>${cat==='mine'?'<p class="soft">Everything on this computer that came from App Depot or with Upario.</p>':''}</div>${cat==='mine'?(z.length?`<section><h4>Added programs</h4>${shelves(z)}</section>`:''):''}${a.length?`<section><h4>${cat==='mine'?'Upario apps':'Made for Upario'}</h4>${shelves(a)}</section>`:''}${cat!=='mine'&&z.length?`<section><h4>From other makers</h4>${shelves(z)}</section>`:''}`};
   putShop(b,`<div class="shop"><nav><input class="field" id="sq" type="search" placeholder="Search" aria-label="Search App Depot" value="${esc(w.q)}" autocomplete="off" spellcheck="false"><div>${SHOPS.map(([k,t])=>`<button data-cat="${k}" aria-current="${k===cat}">${t}</button>`).join('')}</div></nav><main>${body()}<p class="soft foot">${SHOP.foot}</p></main></div>`);
   const nav=$('nav div',b),cur=$('[aria-current=true]',nav);if(cur&&nav.scrollWidth>nav.clientWidth)nav.scrollLeft=cur.offsetLeft-60;
   const s=$('#sq',b);s.oninput=()=>{w.q=s.value;drawWin(w);const n=$('#sq',b);n.focus();n.setSelectionRange(n.value.length,n.value.length)};
@@ -108,7 +108,7 @@ APPS.store={t:'App Depot',w:880,h:640,d:'Add and remove apps and add-ons',draw(b
     d.a==='open'?openApp(k):d.a==='add'?addApp(k):dropApp(k)}}};
 
 /* In the preview an added program gets a real icon and a window that says where it runs. */
-if(!window.webkit?.messageHandlers?.updraft)PROGRAMS.forEach(p=>{const k='p:'+p.id;APPS[k]={t:p.t,d:p.d,c:p.c,w:440,h:380,add:true,hid:!p.app,note:p.note,draw(b){b.innerHTML=`<div class="pad mid stub">${logoOf(p)}<h3>${esc(p.t)}</h3><p>${esc(p.d)}</p><p class="soft">This is the preview, so ${esc(p.t)} can't run here. On an Updraft computer, App Depot installs the real program and this icon opens it.</p><button class="btn">Remove</button></div>`;$('button',b).onclick=()=>dropApp(k)}};ORDER.push(k)});
+if(!window.webkit?.messageHandlers?.updraft)PROGRAMS.forEach(p=>{const k='p:'+p.id;APPS[k]={t:p.t,d:p.d,c:p.c,w:440,h:380,add:true,hid:!p.app,note:p.note,draw(b){b.innerHTML=`<div class="pad mid stub">${logoOf(p)}<h3>${esc(p.t)}</h3><p>${esc(p.d)}</p><p class="soft">This is the preview, so ${esc(p.t)} can't run here. On an Upario computer, App Depot installs the real program and this icon opens it.</p><button class="btn">Remove</button></div>`;$('button',b).onclick=()=>dropApp(k)}};ORDER.push(k)});
 /* Runs last, so it also covers what native.js replaces. */
 const listen=()=>{const o=openApp,s=shut;openApp=(...a)=>{const was=wins.has(a[0]),r=o(...a);if(!was)chirp(true);return r};shut=k=>{if(wins.has(k))chirp(false);s(k)}};
 {const I=ic;ic=k=>k.startsWith('p:')?logoOf(PROGRAMS.find(p=>p.id===k.slice(2))):I(k)}
