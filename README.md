@@ -25,6 +25,7 @@ Upario is a desktop operating system for everyday computers. It has its own look
 - [How computers get a new version](os/README.md#how-computers-get-a-new-version)
 - [Upario Office](office/README.md)
 - [Desktop preview for the browser](preview/README.md)
+- [Website and licence admin](website/README.md)
 
 New versions are listed on the [Releases page](https://github.com/johnny4091-allstar/windows/releases).
 
@@ -98,3 +99,4 @@ Version 0.4.0 is a preview. Until this version the system was called Updraft.
 | [`os`](os/README.md) | The system, the installer, Upario Setup and the tools for updates and keys |
 | [`office`](office/README.md) | Upario Office |
 | [`preview`](preview/README.md) | The desktop, as a page that runs in a browser |
+| [`website`](website/README.md) | The website for customers and the admin page for licence keys |

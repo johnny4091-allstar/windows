@@ -36,7 +36,7 @@ const changed=()=>{rail();statusBar();redraw('settings');if(!wins.get('desk')?.b
 let told='';
 let offer=()=>{const r=latest();if(!r||told===r.version||S.pauseTill>Date.now()||!online())return;told=r.version;toast(`${S.name} ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'));if(S.auto&&up.state==='idle')getUpdate()};
 let connect=async()=>{
-  if(!window.claude?.use){cloud.mode='local';cloud.owner=true;local.load();return ready()}
+  if(!window.claude?.use){cloud.mode='local';cloud.owner=!window.VISITOR;local.load();return ready()}
   const [db,user]=await Promise.all([window.claude.use('db'),window.claude.use('user')]);
   if(!db){cloud.mode='off';return ready()}
   cloud.db=db;cloud.mode='live';cloud.owner=(await user?.isOwner())??false;ready();
