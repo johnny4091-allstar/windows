@@ -24,7 +24,7 @@ const now = releases[0]; // missing until the first release: the site then only 
 // shop.json: keys (whether new versions need a licence key once the trial is over), trial (days), price and url (where to buy one), from (the website that has the keys).
 const read = (f, other) => existsSync(f) ? JSON.parse(readFileSync(f, 'utf8')) : other;
 const {from, ...own} = read('shop.json', {}), shop = {keys: false, price: '', url: '', trial: 14, ...own};
-let active = read('keys.json', []).filter(k => k.on).map(k => k.id);
+let lock = null, active = read('keys.json', []).filter(k => k.on).map(k => k.id);
 // With "from" in shop.json, the website's admin page holds the keys, the price and the trial. Without an answer nothing is built, so computers keep the list they have.
 if (from) {
   if (!/^https:\/\/[\w.-]+\/api\/keys$/.test(from) && !process.env.TEST_FROM) throw new Error('"from" in shop.json is not right.');
@@ -32,10 +32,13 @@ if (from) {
   const web = await ask(process.env.TEST_FROM ? 1 : 6); active = web.active;
   if (!Array.isArray(active) || !active.every(i => /^[0-9a-f]{64}$/.test(i)) || !web.shop) throw new Error('The list of keys from the website is not right.');
   for (const k of ['price', 'url', 'trial']) shop[k] = web.shop[k];
+  // Where a computer locks a key to itself, and the public key its answers are signed with.
+  if (/^[A-Za-z0-9+/]{43}=$/.test(web.lock)) lock = {url: from.replace(/keys$/, 'activate'), key: web.lock};
 }
 if (typeof shop.keys !== 'boolean' || !Number.isInteger(shop.trial) || shop.trial < 0 || shop.trial > 365 || typeof shop.price !== 'string' || typeof shop.url !== 'string' || (shop.url && !/^https:\/\/\S+$/.test(shop.url))) throw new Error('The shop settings are not right.');
 signed('updates.json', {store: shop, releases, at: now?.at || ''});
 signed('licences.json', {at: now?.at || '', active: [...active].sort()});
+if (lock) signed('lock.json', lock);
 put('key.txt', pub + '\n');
 
 // For computers whose Upario does not know this address yet. It is one function, so a broken download runs nothing.

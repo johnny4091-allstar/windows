@@ -1,0 +1,15 @@
+[Unit]
+Description=Work out the ID of this computer for its licence key
+Documentation=file:/usr/lib/updraft/computer
+After=local-fs.target systemd-udev-settle.service systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/updraft/computer
+RuntimeDirectory=updraft
+RuntimeDirectoryPreserve=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+NoNewPrivileges=yes

@@ -1,10 +1,14 @@
 // What the admin page asks for. Everything except "me" and "in" needs the owner to be signed in.
 import type {Config, Context} from '@netlify/functions';
 import {arrived, change, list, make, send, setShop, shop, tidyWho} from '../lib/keys.mts';
+import {free, places} from '../lib/lock.mts';
 import {enter, inside, ours, out, ready} from '../lib/door.mts';
 
 const say = (data: unknown, status = 200, more: Record<string, string> = {}) => Response.json(data, {status, headers: {'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...more}});
 const no = (message: string, status = 400) => say({error: message}, status);
+
+// Every key, with the computer it is locked to.
+const all = async () => {const [keys, pcs] = await Promise.all([list(), places()]); return keys.map(k => ({...k, ...pcs[k.id]}));};
 
 export default async (req: Request, context: Context) => {
   const what = context.params.what, post = req.method === 'POST';
@@ -23,13 +27,13 @@ export default async (req: Request, context: Context) => {
   if (!inside(req)) return no('Please sign in again.', 401);
 
   if (post && what === 'out') return say({in: false}, 200, {'set-cookie': out()});
-  if (!post && what === 'keys') return say({keys: await list(), shop: await shop()});
+  if (!post && what === 'keys') return say({keys: await all(), shop: await shop()});
   if (!post && what === 'arrived') return say({arrived: await arrived()});
   if (post && what === 'make') {
     const n = Number(body.count);
     if (!Number.isInteger(n) || n < 1 || n > 100) return no('How many keys? Use a number from 1 to 100.');
     const made = await make(tidyWho(body.who), n);
-    return say({made, sent: await send(), keys: await list()});
+    return say({made, sent: await send(), keys: await all()});
   }
   if (post && what === 'change') {
     const {id, on, who} = body;
@@ -37,7 +41,11 @@ export default async (req: Request, context: Context) => {
     const to = {...(typeof on === 'boolean' ? {on} : {}), ...(typeof who === 'string' ? {who: tidyWho(who)} : {})};
     if (!Object.keys(to).length) return no('Nothing to change.');
     if (!await change(id, to)) return no('There is no such key.', 404);
-    return say({sent: 'on' in to ? await send() : 'off', keys: await list()});
+    return say({sent: 'on' in to ? await send() : 'off', keys: await all()});
+  }
+  if (post && what === 'free') {
+    if (typeof body.id !== 'string' || !/^[0-9a-f]{64}$/.test(body.id) || !await free(body.id)) return no('That key is not used on a computer.', 404);
+    return say({keys: await all()});
   }
   if (post && what === 'shop') {
     const price = tidyWho(body.price).slice(0, 40), url = String(body.url ?? '').trim(), trial = Number(body.trial);

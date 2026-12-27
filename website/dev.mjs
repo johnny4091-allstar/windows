@@ -9,14 +9,16 @@ const TYPE = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.c
 export async function start({port = 0, folder, env = {}, context = 'production', fresh = false} = {}) {
   const here = fileURLToPath(new URL('.', import.meta.url)); folder ||= join(here, '.netlify/dev-blobs');
   if (fresh) await rm(folder, {recursive: true, force: true});
-  const blobs = new BlobsServer({directory: folder, token: 'local'}), at = await blobs.start();
+  const blobs = new BlobsServer({directory: folder, token: 'local'});
+  const put = blobs.put.bind(blobs); let line = Promise.resolve(); blobs.put = q => line = line.then(() => put(q)); // one after the other, so "only if nobody else changed it" holds here too
+  const at = await blobs.start();
   process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({edgeURL: `http://localhost:${at.port}`, uncachedEdgeURL: `http://localhost:${at.port}`, token: 'local', siteID: 'local', deployID: 'local'})).toString('base64');
   globalThis.Netlify = {env: {get: k => env[k] ?? process.env[k]}, context: {deploy: {context}}};
   const fn = {};
-  for (const n of ['admin', 'shop', 'keys']) fn[n] = (await import(pathToFileURL(join(here, `netlify/functions/${n}.mts`)))).default;
+  for (const n of ['admin', 'shop', 'keys', 'activate']) fn[n] = (await import(pathToFileURL(join(here, `netlify/functions/${n}.mts`)))).default;
   const csp = (await readFile(join(here, '../netlify.toml'), 'utf8')).match(/Content-Security-Policy = "(.+)"/)[1];
   const server = createServer(async (q, r) => {
-    const url = new URL(q.url, 'http://' + q.headers.host), m = url.pathname.match(/^\/api\/(admin|shop|keys)(?:\/([\w-]+))?$/);
+    const url = new URL(q.url, 'http://' + q.headers.host), m = url.pathname.match(/^\/api\/(admin|shop|keys|activate)(?:\/([\w-]+))?$/);
     try {
       if (m) {
         const parts = []; for await (const c of q) parts.push(c);

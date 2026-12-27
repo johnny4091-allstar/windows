@@ -1,7 +1,8 @@
 // Checks the licence key service: node test.mjs
 import assert from 'node:assert/strict';
 import {execFileSync, spawn, spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {createHash, createPublicKey, randomBytes, verify} from 'node:crypto';
+import {existsSync} from 'node:fs';
 import {createServer} from 'node:http';
 import {mkdtemp, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -27,7 +28,7 @@ try {
   // Signed out.
   ok('ready', (await get('/api/admin/me'))[1].ready);
   for (const w of ['keys', 'arrived']) ok(w + ' needs sign-in', (await get('/api/admin/' + w))[0] === 401);
-  for (const w of ['make', 'change', 'shop', 'out']) ok(w + ' needs sign-in', (await post(w, {count: 1}))[0] === 401);
+  for (const w of ['make', 'change', 'free', 'shop', 'out']) ok(w + ' needs sign-in', (await post(w, {count: 1}))[0] === 401);
   ok('other websites are refused', (await post('in', {password: env.ADMIN_PASSWORD}, {origin: 'https://evil.example'}))[0] === 403 && (await post('in', {password: env.ADMIN_PASSWORD}, {'content-type': 'text/plain'}))[0] === 403);
   ok('wrong password', (await post('in', {password: 'wrong'}))[0] === 401 && (await post('in', {password: {a: 1}}))[0] === 401 && (await post('in', 'nonsense'))[0] === 400 && !jar);
   // Too many tries stop that address only, even with the right password.
@@ -74,12 +75,40 @@ try {
   env.UPDATE_SITE = `http://localhost:${site.address().port}`; ok('not arrived', (await get('/api/admin/arrived'))[1].arrived === false);
   says = {active: (await pub()).active.reverse()}; shop = {price: '$29', url: 'https://shop.example/upario', trial: 30, keys: true}; ok('arrived', (await get('/api/admin/arrived'))[1].arrived === true);
   site.closeAllConnections(); site.close(); ok('update site is away', (await get('/api/admin/arrived'))[1].arrived === null);
+  // Keys lock to one computer.
+  const word = () => randomBytes(9).toString('base64url') + 'aaaa', part = t => createHash('sha256').update(t).digest('hex').slice(0, 32), pc = t => ({parts: ['board', 'chip', 'disk', 'mac'].map(x => part(x + t)), name: t + ' laptop', code: `UP-${t.padEnd(4, '0').toUpperCase().slice(0, 4)}-0000-0000`});
+  const act = async (b, more) => { const nonce = word(), r = await fetch(base + '/api/activate', {method: 'POST', body: JSON.stringify({nonce, ...b}), ...more}), d = await r.json(); if (r.status !== 200) return {state: 'http ' + r.status}; const pubk = createPublicKey({key: Buffer.concat([Buffer.from('302a300506032b6570032100', 'hex'), Buffer.from((await pub()).lock, 'base64')]), format: 'der', type: 'spki'}); assert.ok(verify(null, Buffer.from(d.body), pubk, Buffer.from(d.sig, 'base64')), 'signed'); const x = JSON.parse(d.body); assert.equal(x.nonce, nonce); return {...x, ticket: d}; };
+  [st, d] = await post('make', {who: 'Lock', count: 4}); const K = d.made.map(k => k.replace(/-/g, '')), row = async k => (await get('/api/admin/keys'))[1].keys.find(r => r.id === print(k)), A = pc('a'), B = pc('b');
+  let t = await act({do: 'lock', key: K[0], ...A}); const first = t.ticket;
+  ok('locked to the first computer', t.state === 'ok' && (await row(K[0])).pc === 'a laptop' && !(await row(K[1])).pc);
+  t = await act({do: 'lock', key: K[0], ...B}); ok('refused on a second one', t.state === 'other' && t.name === 'a laptop' && !t.seat); await act({do: 'lock', key: K[0], ...B}); ok('the owner sees that somebody tried, once', (await row(K[0])).tries === 1);
+  ok('the same computer may type it again', (await act({do: 'lock', key: K[0], ...A})).seat === JSON.parse(first.body).seat);
+  const disk = {...A, parts: A.parts.map((x, i) => i === 2 ? part('new disk') : x)}, two = {...disk, parts: disk.parts.map((x, i) => i === 3 ? part('new card') : x)};
+  ok('a new disk is fine', (await act({do: 'check', ...first, ...disk})).state === 'ok'); ok('and after that a new network card', (await act({do: 'check', ...first, ...two})).state === 'ok'); ok('but then the old set is two parts away', (await act({do: 'check', ...first, ...A})).state === 'other');
+  ok('a copied licence does not work elsewhere', (await act({do: 'check', ...first, ...B})).state === 'other');
+  ok('a changed ticket is refused', (await act({do: 'check', body: first.body.replace('"ok"', '"ok" '), sig: first.sig, ...two})).state === 'http 400' && (await act({do: 'free', body: '{}', sig: 'x', ...two})).state === 'http 400');
+  ok('an answer that was no permission is no ticket', (await act({do: 'free', ...(await act({do: 'lock', key: K[0], ...B})).ticket, ...B})).state === 'http 400' && (await row(K[0])).pc);
+  await post('change', {id: print(K[0]), on: false}); ok('off', (await act({do: 'check', ...first, ...two})).state === 'off' && (await act({do: 'lock', key: K[0], ...A})).state === 'off'); await post('change', {id: print(K[0]), on: true});
+  ok('switching a key keeps its computer', (await row(K[0])).pc === 'a laptop' && (await act({do: 'check', ...first, ...two})).state === 'ok');
+  ok('moved to another computer', (await act({do: 'free', ...first, ...two})).state === 'free' && (await act({do: 'lock', key: K[0], ...B})).state === 'ok' && (await act({do: 'check', ...first, ...two})).state === 'moved' && (await act({do: 'free', ...first, ...two})).state === 'free' && (await row(K[0])).pc === 'b laptop');
+  ok('the owner frees one', (await post('free', {id: print(K[0])}))[1].keys.every(r => r.id !== print(K[0]) || !r.pc) && (await post('free', {id: print(K[0])}))[0] === 404 && (await act({do: 'lock', key: K[0], ...A})).state === 'ok');
+  ok('a key nobody made', (await act({do: 'lock', key: '0'.repeat(25), ...A})).state === 'unknown' && (await act({do: 'claim', id: 'c'.repeat(64), ...A})).state === 'unknown');
+  // The marks of all keys are public, so a mark alone never activates a new key, only once one from before there were locks.
+  ok('a mark is not a key', (await act({do: 'claim', id: print(K[1]), ...B})).state === 'again' && !(await row(K[1])).pc);
+  const early = (await get('/api/admin/keys'))[1].keys.at(-1).id; ok('an early key locks by itself', (await act({do: 'claim', id: early, ...A})).state === 'ok' && (await act({do: 'claim', id: early, ...B})).state === 'other' && (await act({do: 'claim', id: early, ...A})).state === 'ok');
+  await post('free', {id: early}); ok('but only once', (await act({do: 'claim', id: early, ...B})).state === 'again');
+  const rush = await Promise.all(Array.from({length: 8}, (_, i) => act({do: 'lock', key: K[2], ...pc('r' + i)}))); ok('eight at the same moment, one gets it', rush.filter(r => r.state === 'ok').length === 1 && rush.every(r => ['ok', 'other', 'busy'].includes(r.state)));
+  const thin = {...A, parts: ['', '', A.parts[2], A.parts[3]]}; ok('a computer that tells less', (await act({do: 'lock', key: K[3], ...thin})).state === 'ok' && (await act({do: 'lock', key: K[3], ...B})).state === 'other');
+  for (const b of [{parts: []}, {parts: ['', '', '', '']}, {parts: A.parts.map(() => 'x')}, {code: '<b>'}, {nonce: 'short'}, {do: 'nothing'}, {key: 'abc'}, {key: {}}]) ok('nonsense', (await act({do: 'lock', key: K[1], ...A, ...b})).state === 'http 400'); ok('too long', (await act({do: 'lock', key: K[1], ...A, x: 'x'.repeat(6000)})).state === 'http 400');
+  ok('the secret stays inside', !JSON.stringify([await pub(), (await get('/api/admin/keys'))[1]]).includes('secret') && (await act({do: 'lock', key: K[1], ...A, name: ' <i>PC</i>\n'})).state === 'ok' && (await row(K[1])).pc === '<i>PC</i>');
   // The update site takes the list from here, and keeps what it has when there is no answer or a wrong one.
   const up = join(folder, 'up'), code = new URL('../os/updates/', import.meta.url).pathname; await mkdir(up); await writeFile(join(up, 'releases.json'), '[]'); await writeFile(join(up, 'keys.json'), JSON.stringify([{id: 'b'.repeat(64), on: true}]));
   const build = (from, more = {TEST_FROM: '1'}) => new Promise(async y => { await writeFile(join(up, 'shop.json'), JSON.stringify({keys: true, ...(from ? {from} : {})})); const c = spawn('node', [join(code, 'site.mjs'), 'https://updates.example'], {cwd: up, env: {...process.env, SIGNING_SECRET: 'x'.repeat(30), ...more}}); let e = ''; c.stderr.on('data', d => e += d); c.on('close', st => y([st, e])); });
   const out = async f => JSON.parse(await readFile(join(up, 'public', f), 'utf8'));
   ok('without the website it uses its own list', (await build())[0] === 0 && (await out('licences.json')).active.join() === 'b'.repeat(64));
+  ok('it does not lock keys then', !existsSync(join(up, 'public/lock.json')));
   ok('with it, the website\'s', (await build(base + '/api/keys'))[0] === 0 && JSON.stringify((await out('licences.json')).active) === JSON.stringify((await pub()).active) && JSON.stringify((await out('updates.json')).store) === JSON.stringify({keys: true, price: '$29', url: 'https://shop.example/upario', trial: 30}));
+  ok('and where keys are locked', JSON.stringify(await out('lock.json')) === JSON.stringify({url: base + '/api/activate', key: (await pub()).lock}) && existsSync(join(up, 'public/lock.json.sig')));
   ok('no answer', /did not give the list/.test((await build('http://localhost:9/api/keys'))[1])); ok('a wrong answer', /is not right/.test((await build(base + '/api/shop'))[1])); ok('a strange address', /"from"/.test((await build(base + '/api/keys', {}))[1]));
   const btn = spawnSync('node', [join(code, 'keys.mjs')], {cwd: up, env: {...process.env, ACTION: 'make'}, encoding: 'utf8'}); ok('the button on GitHub points here', btn.status === 2 && /on the website now: http.*\/admin\//.test(btn.stderr));
   // Sign out, and a new password signs everyone out.
