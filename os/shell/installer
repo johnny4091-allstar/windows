@@ -491,7 +491,7 @@ sequence:
 """, text, flags=re.M | re.S)
     text = re.sub(r"^quit-at-end:.*$", "quit-at-end: true", text, flags=re.M)
     write(conf + "/settings.conf", text)
-    write(conf + "/modules/shellprocess-upario.conf", '---\ndontChroot: true\ntimeout: 7200\nscript:\n- "/usr/lib/updraft/installer answers ${ROOT}"\n')
+    write(conf + "/modules/shellprocess-upario.conf", '---\ni18n:\n  name: "Making your account and adding your programs"\ndontChroot: true\ntimeout: 7200\nscript:\n- "/usr/lib/updraft/installer answers ${ROOT}"\n')
     part = conf + "/modules/partition.conf"
     write(part, re.sub(r"^requiredStorage:.*$", f"requiredStorage: {need / (1 << 30):.1f}", open(part).read(), flags=re.M))
 

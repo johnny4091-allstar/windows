@@ -271,7 +271,9 @@ class Shell(Gtk.Application):
             view.connect("ready-to-show", lambda *_: (self.desktop.show_all(), self.fit()))
             return view
         app = name[4:]
-        w = Gtk.Window(title=app)
+        # The page brings its own title a moment later.
+        title = {"store": "App Depot", "guard": "Protection", "view": "Pictures", "calc": "Calculator", "term": "Terminal", "desk": "Control Desk"}.get(app, app.capitalize())
+        w = Gtk.Window(title=title)
         w.set_wmclass("updraft-" + app, "Updraft-" + app)
         w.set_icon_name("updraft-" + app)
         w.add(view)
@@ -280,7 +282,7 @@ class Shell(Gtk.Application):
         w.connect("notify::is-active", lambda *_: self.tell(ev="focus", id=app, on=w.is_active()))
         w.connect("window-state-event", lambda _w, e: self.tell(ev="state", id=app, min=bool(e.new_window_state & Gdk.WindowState.ICONIFIED)) and False)
         w.connect("destroy", lambda *_: self.own.pop(app, None))
-        view.connect("notify::title", lambda *_: w.set_title(view.get_title() or app))
+        view.connect("notify::title", lambda *_: w.set_title(view.get_title() or title))
         view.connect("close", lambda *_: w.destroy())
 
         def show(*_):
