@@ -1,5 +1,11 @@
 [
  {
+  "version": "0.7.0",
+  "title": "Improvements and fixes",
+  "notes": [],
+  "at": "2026-12-27T19:59:51Z"
+ },
+ {
   "version": "0.5.0",
   "title": "Improvements and fixes",
   "notes": [],
@@ -10,11 +16,5 @@
   "title": "Improvements and fixes",
   "notes": [],
   "at": "2026-12-27T00:21:13Z"
- },
- {
-  "version": "0.3.3",
-  "title": "Improvements and fixes",
-  "notes": [],
-  "at": "2026-12-26T08:17:37Z"
  }
 ]
