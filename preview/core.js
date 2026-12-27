@@ -10,7 +10,7 @@ const FS0=[['docs','Documents','folder'],['dl','Downloads','folder'],['pics','Pi
  .map(([id,name,kind,parent='home',size=0,data=''])=>({id,name,kind,parent,size,data}));
 let D0=()=>({v:3,name:'Upario',mark:'rise',logo:'',color:'#2b4df5',theme:'',paper:'auto',side:'left',mono:false,fs:structuredClone(FS0),
  line:{cap:40,rtt:60,loss:.1},boost:true,queue:[{id:1,name:'Launch film.mp4',kind:'film',size:1840,done:742},{id:2,name:'Icon sources.zip',kind:'zip',size:84,done:0},{id:3,name:'Ember',kind:'image',size:5.8,done:0}],
- user:'You',pin:'',wifi:{on:true,net:'Harbour',known:['Harbour']},bt:{on:true,dev:['Keyboard']},air:false,saver:false,warm:false,focus:false,vol:60,bright:100,
+ user:'You',pin:'',wifi:{on:true,net:'Harbour',known:['Harbour']},bt:{on:true,dev:['Keyboard']},air:false,saver:false,warm:false,focus:false,vol:60,bright:100,mid:true,
  h24:false,text:1,contrast:false,calm:false,start:['settings'],off:[],on:[],icons:[],fresh:[],addons:[],apps:{},shape:'',events:[],games:{},view:'grid',sort:'name',
  inst:[],auto:true,pauseTill:0,lic:null,first:Date.now()});
 let S=D0(), saveFailed=false;
@@ -48,7 +48,9 @@ const tone=(f,len=.18,when=0,type='sine',vol=.25)=>{const a=audio();if(!a)return
 /* ---------- windows ---------- */
 const wins=new Map(), desk=$('#desk'); let z=10;
 const phone=()=>innerWidth<620;
-const area=()=>phone()?{x:0,y:66,w:innerWidth,h:innerHeight-150}:S.side==='left'?{x:84,y:66,w:innerWidth-96,h:innerHeight-78}:{x:12,y:66,w:innerWidth-24,h:innerHeight-150};
+/* The full taskbar at the foot of the screen. The installed system still draws its own bar, see os/shell. */
+const based=()=>S.side==='bottom'&&!phone()&&!document.body.matches('.overlay,.desktop,.appwin');
+const area=()=>based()?{x:12,y:12,w:innerWidth-24,h:innerHeight-96}:phone()?{x:0,y:66,w:innerWidth,h:innerHeight-150}:S.side==='left'?{x:84,y:66,w:innerWidth-96,h:innerHeight-78}:{x:12,y:66,w:innerWidth-24,h:innerHeight-150};
 const put=w=>{const a=area(),full=w.max||phone();
   if(!full){w.w=Math.min(Math.max(w.w,280),a.w);w.h=Math.min(Math.max(w.h,240),a.h);w.x=Math.min(Math.max(w.x,a.x-w.w+120),a.x+a.w-90);w.y=Math.min(Math.max(w.y,a.y),a.y+a.h-48)}
   const r=full?a:w; Object.assign(w.el.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px',zIndex:w.z}); w.el.hidden=w.min; w.el.classList.toggle('flat',phone())};
@@ -101,8 +103,13 @@ const extraApp=(k,art,a)=>{ART[k]=art;APPS[k]={...a,add:true};MORE.push(k);ORDER
 const ORDER=['files','settings','games','store','lift','notes','view','music','sketch','calendar','clock','calc','term','identity','activity','desk','drift','tide','ridge'];
 let appList=()=>ORDER.filter(k=>usable(k)&&!APPS[k].hid);
 let rail=()=>{const l=[...PIN.filter(usable),...[...wins.keys()].filter(k=>!PIN.includes(k))];
-  $('#rail').innerHTML=`<button class="go" id="go" aria-label="Open launcher" title="Launcher">${logo()}</button>`+l.map(k=>`<button class="app ${wins.has(k)?'on':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${k}" aria-label="${APPS[k].t}" title="${APPS[k].t}">${ic(k)}</button>`).join('')};
-$('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go')return $('#launch').hidden?launch():hide();const k=t.dataset.app,w=wins.get(k);hide();if(w&&!w.min&&topWin()===w){w.min=true;put(w);markTop()}else if(w)focusWin(w);else openApp(k)};
+  const t=topWin()?.id,go=`<button class="go" id="go" aria-label="Open launcher" ${based()?'data-tip="Launcher"':'title="Launcher"'}>${logo()}</button>`,apps=l.map(k=>`<button class="app ${wins.has(k)?'on':''} ${k===t?'act':''} ${k==='settings'&&updateReady()?'dot':''}" data-app="${k}" aria-label="${APPS[k].t}" ${based()?'data-tip':'title'}="${APPS[k].t}">${ic(k)}</button>`).join('');
+  $('#rail').innerHTML=based()?`<div class="lead">${go}<button class="find" id="find" aria-label="Search apps, files and settings">${g('find')}<span>Search</span></button></div><div class="run">${apps}</div>`:go+apps;tip();
+  const R=$('#rail .run'),a=R&&$('.act',R);if(a&&R.scrollWidth>R.clientWidth)R.scrollLeft=a.offsetLeft-R.offsetLeft-R.clientWidth/2+24};
+/* The name of an app, above the taskbar. */
+let tip=b=>{const t=$('#tip');if(!t)return;if(!b?.dataset.tip||!$('#launch').hidden){t.hidden=true;return}t.textContent=b.dataset.tip;t.hidden=false;const r=b.getBoundingClientRect();t.style.left=Math.max(8,Math.min(innerWidth-t.offsetWidth-8,r.left+r.width/2-t.offsetWidth/2))+'px'};
+$('#rail').onpointerover=e=>{if(e.pointerType!=='touch')tip(e.target.closest('button'))};$('#rail').onpointerleave=()=>tip();$('#rail').onfocusin=e=>{if(e.target.matches(':focus-visible'))tip(e.target)};$('#rail').onfocusout=()=>tip();
+$('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;if(t.id==='go'||t.id==='find'){tip();return $('#launch').hidden?launch():hide()}const k=t.dataset.app,w=wins.get(k);hide();if(w&&!w.min&&topWin()===w){w.min=true;put(w);markTop()}else if(w)focusWin(w);else openApp(k)};
 const DESKTOP=['files','games','settings','store','music','sketch','calendar','clock','desk','bin'];
 /* Icons someone added themselves come after the ones Upario starts with. */
 let onDesktop=()=>{const l=(phone()?appList():DESKTOP).filter(k=>k==='bin'||usable(k));return[...l,...S.icons.filter(k=>usable(k)&&!l.includes(k))]};
@@ -121,14 +128,16 @@ const openFile=f=>f.kind==='folder'?(APPS.files.go(f.id),openApp('files',1)):f.k
 /* Newly added apps come first, under a heading of their own, until they are opened. */
 const appGrid=(list,pic,q)=>{const b=([k,t])=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${pic(k)}<span>${esc(t)}</span></button>`,n=q?[]:list.filter(x=>S.fresh.includes(x[0])).slice(0,8),r=list.filter(x=>!n.includes(x));return n.length?`<h4>New</h4>${n.map(b).join('')}<h4>All apps</h4>${r.map(b).join('')}`:r.map(b).join('')};
 let launch=()=>{hide();const l=$('#launch');l.hidden=false;
-  l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings"><div class="apps"></div><div class="recent"></div><div class="row" style="margin-top:14px"><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
+  l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings"><div class="apps"></div><div class="recent"></div><div class="row foot" style="margin-top:14px"><b class="me">${esc(S.user||'You')}</b><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
   const fill=()=>{const q=$('#seek').value.trim().toLowerCase(),apps=appList().filter(k=>APPS[k].t.toLowerCase().includes(q)||q&&(APPS[k].d||'').toLowerCase().includes(q)),fs=S.fs.filter(f=>!binned(f)&&(q?f.name.toLowerCase().includes(q):f.kind==='doc')).slice(0,q?5:3),st=q?SECTIONS.filter(([,t,,w])=>(t+' '+w).toLowerCase().includes(q)).slice(0,4):[];
     $('.apps',l).innerHTML=appGrid(apps.map(k=>[k,APPS[k].t]),ic,q);
     $('.recent',l).innerHTML=st.map(([i,t])=>`<button data-s="${i}">${ic('settings')}<span>${t} settings</span></button>`).join('')+fs.map(f=>`<button data-f="${f.id}">${icon(f)}<span>${esc(f.name)}</span></button>`).join('')||(apps.length?'':'<p class="soft">Nothing found.</p>')};
   fill();$('#seek').oninput=fill;$('#seek').onkeydown=e=>{if(e.key==='Enter')$('.apps button,.recent button',l)?.click()};if(!phone())$('#seek').focus()};
 $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return;if(d.app)openApp(d.app);if(d.s)openApp('settings',d.s);if(d.f){hide();openFile(byId(d.f))}if(d.p){hide();({lock,boot,off:powerOff})[d.p]()}};
 const clock=(d=new Date())=>d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit',hour12:!S.h24});
-let statusBar=()=>{const r=rate(),h=`${r?`<span>${g('up')}${r.toFixed(1)}</span>`:''}<span>${g(online()?'net':'off')}</span>${batt.none?"":`<span>${battIcon()}${Math.round(batt.level*100)}%</span>`}<span class="${news.length?'dot':''}">${g('bell')}</span><span>${clock()}</span>`,p=$('#pill');if(p.dataset.h!==h){p.innerHTML=h;p.dataset.h=h}const c=$('#lockt');if(c)c.textContent=clock();
+/* The taskbar keeps this much room for the status area. */
+const tray=()=>root.style.setProperty('--tray',$('#pill').offsetWidth+4+'px');
+let statusBar=()=>{const r=rate(),h=`${r?`<span>${g('up')}${r.toFixed(1)}</span>`:''}<span>${g(online()?'net':'off')}</span>${batt.none?"":`<span>${battIcon()}${Math.round(batt.level*100)}%</span>`}<span class="${news.length?'dot':''}">${g('bell')}</span><span class="when">${clock()}<small>${new Date().toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'})}</small></span>`,p=$('#pill');if(p.dataset.h!==h){p.innerHTML=h;p.dataset.h=h;tray()}const c=$('#lockt');if(c)c.textContent=clock();
   const n=$('#note'),t=licensed()?'Preview build '+version():trialLeft()>0?`Trial: ${trialLeft()} ${trialLeft()===1?'day':'days'} left`:'Not activated';if(n.textContent!==t)n.textContent=t};
 $('#note').onclick=()=>openApp('settings',licensed()?'about':'licence');
 const TOG=[['wifi.on','Wi-Fi','net',()=>S.air?'Off':S.wifi.on?S.wifi.net||'Not connected':'Off'],['bt.on','Bluetooth','bt',()=>S.air||!S.bt.on?'Off':S.bt.dev.length?S.bt.dev.length+' connected':'On'],['air','Airplane mode','air',()=>S.air?'On':'Off'],['saver','Battery saver','leaf',()=>S.saver?'On':'Off'],['warm','Night light','warm',()=>S.warm?'On':'Off'],['focus','Do not disturb','focus',()=>S.focus?'On':'Off']];
@@ -152,5 +161,5 @@ let powerOff=()=>{[...wins.keys()].forEach(shut);cover(`<button class="cover" id
 let effects=()=>{$('#dim').style.opacity=(100-S.bright+(S.saver?14:0))/110;$('#warm').style.opacity=S.warm?.28:0;document.body.classList.toggle('calm',S.calm||S.saver);root.classList.toggle('contrast',S.contrast);root.style.setProperty('--zoom',S.text)};
 let shown='';
 let look=()=>{root.style.setProperty('--a',hex(S.color));if(S.theme){if(!mine)host=themed();mine=true;if(themed()!==S.theme)root.dataset.theme=S.theme}else if(mine){mine=false;if(host)root.dataset.theme=host;else delete root.dataset.theme}
-  document.body.classList.toggle('mono',S.mono);document.body.dataset.shape=S.shape;document.body.classList.toggle('phone',phone());document.body.classList.toggle('bottom',S.side==='bottom'||phone());
+  document.body.classList.toggle('mono',S.mono);document.body.dataset.shape=S.shape;document.body.classList.toggle('phone',phone());document.body.classList.toggle('bottom',S.side==='bottom'||phone());document.body.classList.toggle('base',based());document.body.classList.toggle('toleft',!S.mid);tray();
   const p=paperNow();if(p!==shown){$('#paper').innerHTML=scene(p);shown=p}icons();rail();effects();widgets()};
