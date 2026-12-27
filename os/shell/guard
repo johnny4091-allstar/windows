@@ -1,0 +1,938 @@
+#!/usr/bin/python3 -I
+"""Upario's firewall. It runs as administrator from the moment the computer starts.
+
+  - Nothing comes in, except answers to what this computer asked for and the doors the person opened, and those only at home.
+  - Every app may go online, but Linux asks here about the first packet of each connection. So each app can be held to the home
+    network or stopped, a new one can be asked about, and what it uses is counted.
+  - While a VPN is meant to be on, nothing goes around it.
+
+The rules live inside Linux in a table of their own and keep working if this program stops: then nothing new comes in, and apps
+are no longer told apart. The desktop talks to it over /run/updraft/guard.sock, one line of JSON at a time."""
+import collections, concurrent.futures, glob, grp, ipaddress, json, os, pwd, re, selectors, shutil, signal, socket, struct, subprocess, sys, time
+
+sys.path.insert(0, os.environ.get("UPDRAFT_LIB") or os.path.dirname(os.path.realpath(__file__)))
+import netfilter
+
+STATE = os.environ.get("UPDRAFT_STATE", "/var/lib/updraft") + "/guard.json"
+SOCKET = os.environ.get("UPDRAFT_RUN", "/run/updraft") + "/guard.sock"
+SHARE = os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft")
+TEST = os.environ.get("UPDRAFT_GUARD_TEST")  # the checks in os/tests/guard.py run on a kernel that needs another way to ask
+LIVE = os.path.isdir("/run/live/medium") or os.path.isdir("/lib/live/mount/medium")
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C.UTF-8", "HOME": "/root", **({"PATH": os.environ["PATH"]} if TEST else {})}
+NUMBER, YES, NO = 77, 0x55000000, 0x56000000
+PEOPLE = range(1000, 60000)
+HOME4 = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }"
+HOME6 = "{ fe80::/10, fc00::/7 }"
+NEAR = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32", "fe80::/10", "fc00::/7", "ff00::/8")]
+TUNNELS = ("upvpn*", "wg*", "tun*", "tap*", "ppp*", "nm-xfrm*")
+WHAT = {21: "File server", 22: "Sign in from afar", 23: "Sign in from afar", 25: "Mail", 53: "Address book", 80: "Web page", 110: "Mail", 135: "Windows services", 137: "Shared folders", 138: "Shared folders", 139: "Shared folders", 143: "Mail", 443: "Web page",
+        445: "Shared folders", 554: "Camera", 631: "Printer", 1433: "Database", 1900: "Find devices", 3306: "Database", 3389: "Remote desktop", 5060: "Phone calls", 5353: "Find devices", 5432: "Database", 5555: "Android phone", 5900: "Remote desktop", 6379: "Database", 8080: "Web page", 8443: "Web page", 9200: "Database", 27017: "Database"}
+FRESH = {"on": True, "ask": True, "cut": False, "kill": True, "strangers": True, "vboot": False, "print": True, "places": None, "doors": [], "apps": {}, "vpn": "", "wanted": "", "day": "", "used": {}, "stopped": 0, "log": [], "boot": "", "next": 1, "numbers": {}}
+
+
+def out(*cmd, stdin=None, timeout=20):
+    try:
+        p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, timeout=timeout, env=ENV)
+        return p.returncode, p.stdout, p.stderr.strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, "", str(e)
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def tell_systemd(text):
+    where = os.environ.get("NOTIFY_SOCKET")
+    if where:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
+            s.connect("\0" + where[1:] if where[0] == "@" else where)
+            s.send(text.encode())
+
+
+class No(Exception):
+    """An answer that is fit to show."""
+
+
+# ---------- whose connection is it? ----------
+class Programs:
+    """Finds the program behind a connection, and what a person would call it."""
+
+    def __init__(self):
+        self.recent, self.menu, self.stamp = collections.OrderedDict(), {}, None
+        try:
+            self.depot = {p["app"] for p in json.loads(read(SHARE + "/depot.json") or "[]") if "app" in p}
+        except ValueError:
+            self.depot = set()
+
+    @staticmethod
+    def inode(k, uid):
+        """The number Linux gave the socket that sent this packet."""
+        best = None
+        for name in (k["proto"], k["proto"] + "6"):
+            for line in read("/proc/net/" + name).splitlines()[1:]:
+                f = line.split()
+                if len(f) < 10 or int(f[1].rsplit(":", 1)[1], 16) != k["sport"] or f[9] == "0" or uid is not None and int(f[7]) != uid:
+                    continue
+                if int(f[2].rsplit(":", 1)[1], 16) == k["dport"]:
+                    return f[9]
+                if k["proto"] == "udp":
+                    best = f[9]
+        return best
+
+    def owner(self, inode, uid):
+        want = f"socket:[{inode}]"
+
+        def has(pid):
+            try:
+                with os.scandir(f"/proc/{pid}/fd") as l:
+                    for fd in l:
+                        try:
+                            if os.readlink(fd.path) == want:
+                                return True
+                        except OSError:
+                            pass
+            except OSError:
+                self.recent.pop(pid, None)
+            return False
+        for pid in reversed(list(self.recent)):
+            if has(pid):
+                self.recent.move_to_end(pid)
+                return pid
+        for d in os.scandir("/proc"):
+            try:
+                if d.name.isdigit() and d.name not in self.recent and (uid is None or d.stat().st_uid == uid) and has(d.name):
+                    self.recent[d.name] = True
+                    while len(self.recent) > 12:
+                        self.recent.popitem(last=False)
+                    return d.name
+            except OSError:
+                pass
+        return None
+
+    def names(self):
+        """What the entries in the start menu run, looked up again when one was added."""
+        dirs = [d for d in ("/usr/share/applications", "/usr/local/share/applications", "/var/lib/flatpak/exports/share/applications", SHARE + "/menu") if os.path.isdir(d)]
+        stamp = [os.stat(d).st_mtime_ns for d in dirs]
+        if stamp == self.stamp:
+            return self.menu
+        self.stamp, self.menu = stamp, {}
+        for f in (f for d in dirs for f in sorted(glob.glob(d + "/*.desktop"))):
+            t = read(f).split("\n[Desktop Action")[0]
+            name, run, i = re.search(r"^Name=(.+)", t, re.M), re.search(r"^Exec=(.+)", t, re.M), os.path.basename(f)
+            if not name or not run:
+                continue
+            self.menu.setdefault("flat:" + i[:-8], (name[1], i))
+            words = [w.strip('"') for w in run[1].split() if "=" not in w and w != "env"]
+            path = words and (shutil.which(words[0], path=ENV["PATH"]) or words[0])
+            if path and os.path.basename(path) not in ("flatpak", "sh", "bash", "python3", "pkexec"):
+                self.menu.setdefault(os.path.realpath(path), (name[1], i))
+                if "NoDisplay=true" not in t:
+                    self.menu.setdefault(os.path.basename(path), (name[1], i))
+        return self.menu
+
+    def app(self, pid, deep=0):
+        try:
+            exe = os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")
+        except OSError:
+            return None
+        flat = re.search(r"^name=([\w.-]+)", read(f"/proc/{pid}/root/.flatpak-info"), re.M) if os.path.realpath(f"/proc/{pid}/root") != "/" else None
+        words, base, menu = read(f"/proc/{pid}/cmdline").split("\0"), os.path.basename(exe), self.names()
+        if flat:
+            name, entry = menu.get("flat:" + flat[1], (flat[1].split(".")[-1], flat[1] + ".desktop"))
+            return {"id": "flat:" + flat[1], "name": name, "icon": entry, "own": False}
+        if deep < 4 and (exe.startswith("/usr/libexec/") or base in ("WebKitNetworkProcess", "bwrap", "xdg-dbus-proxy")):
+            up = re.search(r"^PPid:\s+(\d+)", read(f"/proc/{pid}/status"), re.M)
+            above = up and int(up[1]) > 1 and self.app(up[1], deep + 1)
+            if above and above["id"] not in ("/usr/lib/systemd/systemd",):
+                return above
+        path = exe
+        if base.startswith("wine") and (win := next((w for w in words[:3] if re.match(r"[A-Za-z]:\\.+\.exe$", w, re.I)), None)):
+            return {"id": "win:" + win.lower(), "name": re.sub(r"\.exe$", "", win.split("\\")[-1], flags=re.I), "icon": "", "own": False}
+        if exe.startswith("/tmp/.mount_") and (image := re.search(r"(?:^|\0)APPIMAGE=([^\0]+)", read(f"/proc/{pid}/environ"))):
+            path = image[1]
+        elif re.fullmatch(r"(python|perl|ruby|node|nodejs|bash|dash|sh|php|java|lua)[\d.]*", base):
+            here = os.path.realpath(f"/proc/{pid}/cwd")
+            for w in words[1:6]:
+                if w and not w.startswith("-") and os.path.isfile(f := os.path.realpath(os.path.join(here, w))):
+                    path = f
+                    break
+                if w in ("-c", "-m", "-e"):
+                    break
+        plain = re.sub(r"(\.AppImage|\.(py|sh|pl|js|jar|bin)|-bin)$", "", os.path.basename(path), flags=re.I)
+        name, entry = menu.get(path) or menu.get(os.path.basename(path)) or menu.get(plain) or (plain, "")
+        if path.endswith("/updraft-shell"):
+            name, entry = "Upario", "updraft"
+        try:
+            s = os.stat(path)
+            safe = path.startswith("/usr/") and not path.startswith("/usr/local/") and s.st_uid == 0 and not s.st_mode & 0o022
+        except OSError:
+            safe = False
+        return {"id": path, "name": name if safe or path in menu else plain, "icon": entry if safe or path in menu else "", "own": safe and entry not in self.depot}
+
+    def of(self, k, uid):
+        i = self.inode(k, uid)
+        pid = i and self.owner(i, uid)
+        return pid and self.app(pid)
+
+    def listener(self, proto, port):
+        """The program of a person that waits behind this door."""
+        for name in (proto, proto + "6"):
+            for line in read("/proc/net/" + name).splitlines()[1:]:
+                f = line.split()
+                host, p = f[1].rsplit(":", 1)
+                if int(p, 16) == port and f[3] == ("0A" if proto == "tcp" else "07") and int(f[7]) in PEOPLE and host != "0100007F" and not host.endswith("0" * 7 + "1000000"):
+                    pid = self.owner(f[9], int(f[7]))
+                    return pid and self.app(pid)
+        return None
+
+
+# ---------- networks and VPNs, as NetworkManager knows them ----------
+KINDS = {"openvpn": "OpenVPN", "strongswan": "Work VPN (IKEv2)", "wireguard": "WireGuard"}
+
+
+def bus(*args):
+    code, text, _ = out("busctl", "--json=short", "--timeout=8", *args)
+    try:
+        return json.loads(text)["data"] if not code and text.strip() else None
+    except (ValueError, KeyError):
+        return None
+
+
+def vpn_of(path):
+    """What the firewall needs to know about a saved VPN: its server, and whether all traffic goes through it."""
+    s = (bus("call", "org.freedesktop.NetworkManager", path, "org.freedesktop.NetworkManager.Settings.Connection", "GetSettings") or [{}])[0]
+    val = lambda part, key, other=None: s.get(part, {}).get(key, {}).get("data", other)
+    kind, data = val("connection", "type"), val("vpn", "data", {}) or {}
+    if kind not in ("vpn", "wireguard"):
+        return None
+    hosts, full = [], not val("ipv4", "never-default", False)
+    if kind == "wireguard":
+        peers = val("wireguard", "peers", []) or []
+        # busctl writes the values inside a list with their type beside them.
+        p = [{k: v.get("data", v) if isinstance(v, dict) else v for k, v in x.items()} for x in peers]
+        hosts = [x["endpoint"] for x in p if x.get("endpoint")]
+        full = full and any("0.0.0.0/0" in x.get("allowed-ips", []) or "0.0.0.0/1" in x.get("allowed-ips", []) for x in p)
+        kind = "wireguard"
+    else:
+        kind = str(val("vpn", "service-type", "")).split(".")[-1]
+        hosts = re.split(r"[ ,]+", data.get("remote") or data.get("address") or data.get("gateway") or "")
+    host = lambda h: h[1:h.index("]")] if h.startswith("[") and "]" in h else h.split(":")[0] if h.count(":") < 2 or not re.fullmatch(r"[0-9a-fA-F:]+", h) else h
+    return {"uuid": val("connection", "uuid"), "name": val("connection", "id"), "kind": KINDS.get(kind, "VPN"), "servers": [host(h) for h in hosts if h], "full": full, "iface": val("connection", "interface-name", "")}
+
+
+def addresses(hosts):
+    found = set()
+    for h in hosts:
+        try:
+            found |= {str(ipaddress.ip_address(a[4][0].split("%")[0])) for a in socket.getaddrinfo(h, None)}
+        except (OSError, ValueError):
+            pass
+    return sorted(found)
+
+
+def look():
+    """Everything about the networks at once. It runs beside the main loop, because NetworkManager can take its time."""
+    split = lambda l: [re.sub(r"\\(.)", r"\1", x) for x in re.split(r"(?<!\\):", l)]
+    nets, on = [], []
+    for l in out("nmcli", "-t", "-f", "UUID,TYPE,DEVICE,STATE,NAME", "connection", "show", "--active")[1].splitlines():
+        uuid, kind, dev, state, name = (split(l) + [""] * 5)[:5]
+        if kind in ("vpn", "wireguard"):
+            on += [uuid] if state == "activated" else []
+        elif kind in ("802-11-wireless", "802-3-ethernet", "gsm", "bluetooth") and state == "activated" and dev:
+            wifi = kind == "802-11-wireless"
+            safe = not wifi or bool(out("nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", uuid)[1].strip())
+            nets.append({"uuid": uuid, "name": name, "dev": dev, "wifi": wifi, "safe": safe})
+    saved = [split(l) for l in out("nmcli", "-t", "-f", "UUID,TYPE,DBUS-PATH,NAME", "connection", "show")[1].splitlines()]
+    vpns = [v for l in saved if len(l) > 2 and l[1] in ("vpn", "wireguard") and (v := vpn_of(l[2]))]
+    return {"nets": nets, "on": on, "vpns": sorted(vpns, key=lambda v: v["name"].lower()), "saved": [l[0] for l in saved if l[1] in ("802-11-wireless", "802-3-ethernet")], "online": out("nmcli", "-t", "networking", "connectivity")[1].strip()}
+
+
+# ---------- the firewall ----------
+class Guard:
+    def __init__(self):
+        self.s = {**FRESH, **self.load()}
+        boot = read("/proc/sys/kernel/random/boot_id").strip()
+        if boot != self.s["boot"]:
+            # Connections from before a restart are gone, so numbers start again. A VPN comes back only when the person wants that.
+            self.s.update(boot=boot, next=1, numbers={}, wanted=self.s["vpn"] if self.s["vboot"] else "")
+        self.numbers = {int(n): a for n, a in self.s["numbers"].items()}
+        self.of = {a: n for n, a in sorted(self.numbers.items())}
+        self.net = {"nets": [], "on": [], "vpns": [], "saved": [], "online": ""}
+        self.servers, self.asks, self.waiting, self.clients, self.jobs = {}, collections.OrderedDict(), {}, {}, []
+        self.counted, self.knocks, self.told, self.dirty, self.looking, self.again, self.settled = {}, {}, 0, False, False, False, 0
+        self.busy, self.dropped, self.tries, self.tried, self.error, self.vpnerror = "", False, 0, "", "", ""
+        self.programs, self.pool = Programs(), concurrent.futures.ThreadPoolExecutor(4)
+        self.sel, self.results = selectors.DefaultSelector(), collections.deque()
+        self.wake_r, self.wake_w = socket.socketpair()
+        self.wake_r.setblocking(False)
+        self.wake_w.setblocking(False)
+
+    @staticmethod
+    def load():
+        try:
+            return json.loads(read(STATE) or "{}")
+        except ValueError:
+            return {}
+
+    def save(self):
+        self.s["numbers"], self.dirty = self.numbers, False
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        with open(os.open(STATE + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump(self.s, f)
+        os.replace(STATE + ".new", STATE)
+
+    # ---------- the rules ----------
+    def places(self):
+        return self.s["places"] or {}
+
+    def is_home(self, uuid):
+        return self.places().get(uuid) == "home"
+
+    def vpn(self, uuid):
+        return next((v for v in self.net["vpns"] if v["uuid"] == uuid), None)
+
+    def held(self):
+        """Is everything held to the VPN now? Not for one that only leads to a few computers, such as those at work."""
+        v = self.s["wanted"] and self.vpn(self.s["wanted"])
+        return bool(self.s["kill"] and self.s["wanted"] and (v["full"] if v else True))
+
+    def rules(self, first=False):
+        s, on = self.s, self.s["on"]
+        home = [n["dev"] for n in self.net["nets"] if self.is_home(n["uuid"])]
+        inside = f'iifname {{ {", ".join(json.dumps(d) for d in home)} }} ' if home else ""
+        doors = collections.defaultdict(list)
+        for d in s["doors"]:
+            if d["on"]:
+                for proto in ("tcp", "udp") if d["proto"] == "both" else (d["proto"],):
+                    doors[proto].append(str(d["p"]))
+        ports = [f"{proto} dport {{ {', '.join(sorted(set(p), key=int))} }}" for proto, p in doors.items()] + (["udp dport 5353"] if s["print"] else []) + ["icmp type echo-request"]
+        neighbours = "icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-router-solicit, mld-listener-query, mld-listener-report, mld-listener-done }"
+        gate, gatein = [], []
+        if s["cut"]:
+            # Only what keeps the address from the router, so everything is back the moment this is switched off.
+            gate = [f"meta l4proto ipv6-icmp {neighbours} accept", "udp dport { 67, 547 } accept", "goto refuse"]
+            gatein = [f"meta l4proto ipv6-icmp {neighbours} accept", "udp sport { 67, 547 } accept", "drop"]
+        elif self.held():
+            v = self.vpn(s["wanted"])
+            there = self.servers.get(s["wanted"], [])
+            by = [[a for a in there if ":" not in a], [a for a in there if ":" in a]]
+            gate = [f'oifname "{t}" return' for t in TUNNELS] + ([f'oifname "{v["iface"]}" return'] if v and v["iface"] else []) + [
+                f"meta l4proto ipv6-icmp {neighbours} return", "udp dport { 67, 547 } return",
+                *([f"ip daddr {{ {', '.join(by[0])} }} return"] if by[0] else []), *([f"ip6 daddr {{ {', '.join(by[1])} }} return"] if by[1] else []),
+                f"meta mark != 0 meta mark & 0xfc000000 != {YES & 0xfc000000:#x} return",  # WireGuard's own packets
+                "meta skuid 0 th dport { 53, 500, 4500 } return",
+                *([f"ip daddr {HOME4} th dport != {{ 53, 853 }} return", f"ip6 daddr {HOME6} th dport != {{ 53, 853 }} return", "ip daddr 224.0.0.251 return"] if home else []),
+                *([f"meta skuid {u} return" for u in self.vpn_users()]), "goto refuse"]
+        want = "" if TEST else f"meta skuid 1000-59999 queue flags bypass to {NUMBER}"
+        t = "table inet upario"
+        chains = {
+            "refuse": ["meta l4proto tcp reject with tcp reset", "reject with icmpx admin-prohibited"],
+            "gate": gate, "gatein": gatein,
+            # An app that was stopped just now: its next answer is refused, which ends the connection on this side at once.
+            "live": ["ct mark @cut tcp flags & rst == rst accept", "ct mark @cut goto refuse", f"ct mark & 0xff000000 == {YES:#x} update @used {{ ct mark }}", "accept"],
+            "livein": ["ct mark @cut meta l4proto tcp accept", "ct mark @cut drop", f"ct mark & 0xff000000 == {YES:#x} update @used {{ ct mark }}", "accept"],
+            "doors": [f"ip saddr {HOME4} {p} accept" for p in ports] + [f"ip6 saddr {HOME6} {p} accept" for p in ports if "icmp" not in p] + [f"ip6 saddr {HOME6} icmpv6 type echo-request accept"],
+            "in": ["type filter hook input priority filter - 5; policy accept;", 'iifname "lo" accept', "jump gatein", "ct state established,related goto livein"] + ([
+                "ct state invalid drop",
+                f"meta l4proto ipv6-icmp {neighbours} accept", "icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept", "udp sport 67 udp dport 68 accept", "ip6 saddr fe80::/10 udp dport 546 accept",
+                # Virtual computers and containers on this computer get their address and names from it.
+                *[f'iifname "{i}" th dport {{ 53, 67 }} accept' for i in ("virbr*", "docker*", "podman*", "lxc*", "waydroid*", "br-*")],
+                *([inside + "jump doors"] if inside else []),
+                "fib daddr type { broadcast, multicast, anycast } drop", "tcp flags & (fin | syn | rst | ack) != syn drop", "udp sport { 53, 123, 443 } drop",
+                f"limit rate 20/second burst 40 packets log group {NUMBER} snaplen 96", "drop"] if on else []),
+            "out": ["type filter hook output priority filter + 10; policy accept;", 'oifname "lo" accept', "jump gate", "ct state established,related goto live"] + ([
+                f"ct mark & 0xff000000 == {YES:#x} goto live",
+                f"meta mark & 0xff000000 == {YES:#x} ct mark set meta mark accept", f"meta mark & 0xff000000 == {NO:#x} goto refuse", "meta mark != 0 accept",
+                "meta l4proto { icmp, ipv6-icmp } accept", want] if on else [])}
+        text = [t + " {", " set used { type mark; size 65535; flags dynamic; counter; }", " set cut { type mark; size 65535; flags timeout; }", *[f" chain {c} {{ }}" if c not in ("in", "out") else f" chain {c} {{ {l[0]} }}" for c, l in chains.items()], "}"]
+        if first:
+            text = [t, "delete " + t] + text
+        text += [f"flush chain inet upario {c}" for c in chains] + [f"add rule inet upario {c} {r}" for c, l in chains.items() for r in (l[1:] if c in ("in", "out") else l) if r]
+        code, _, err = out("nft", "-f", "-", stdin="\n".join(text) + "\n")
+        self.error = "The firewall could not start on this computer." if code else ""
+        if code:
+            print("rules: " + err, file=sys.stderr, flush=True)
+
+    @staticmethod
+    def vpn_users():
+        """Programs of NetworkManager that carry the VPN itself."""
+        found = []
+        for u in ("nm-openvpn", "nm-openconnect"):
+            try:
+                found.append(pwd.getpwnam(u).pw_uid)
+            except KeyError:
+                pass
+        return found
+
+    # ---------- apps going out ----------
+    def number(self, app, fresh=False):
+        """Each app marks its connections with a number. A stricter answer brings a new number, and the old connections are cut."""
+        if fresh and app in self.of:
+            old = self.of.pop(app)
+            out("nft", "add", "element", "inet", "upario", "cut", f"{{ {YES | old:#x} timeout 1d }}")
+        if app not in self.of:
+            self.s["next"] = self.s["next"] % 65000 + 1
+            self.of[app], self.numbers[self.s["next"]] = self.s["next"], app
+        return self.of[app]
+
+    def packet(self, number, k, uid):
+        app = k and self.programs.of(k, uid)
+        if not app:  # it is gone already, or belongs to Linux itself
+            return self.queue.answer(number, netfilter.REPEAT, YES)
+        a, now = self.s["apps"].get(app["id"]), int(time.time())
+        if not a:
+            quiet = app["own"] or not self.s["ask"] or not self.watchers(uid)
+            if not quiet:
+                return self.hold(number, k, uid, app)
+            a = self.s["apps"][app["id"]] = {"name": app["name"], "icon": app["icon"], "may": "all", "since": now, "last": now}
+            self.changed()
+        if now - a["last"] > 60:
+            a["last"], self.dirty = now, True
+        self.verdict(number, k, app["id"], a["may"])
+
+    def verdict(self, number, k, app, may):
+        ok = may == "all" or may == "home" and any(k["dst"] in n for n in NEAR)
+        self.queue.answer(number, netfilter.REPEAT, YES | self.number(app) if ok else NO)
+
+    def hold(self, number, k, uid, app):
+        key = "app:" + app["id"]
+        if key not in self.asks:
+            self.asks[key] = {"id": key, "kind": "app", "uid": uid, "name": app["name"], "icon": app["icon"], "where": app["id"].split(":", 1)[-1], "to": k["name"] or str(k["dst"])}
+            self.waiting[key] = []
+            self.send_all({"ev": "ask", "ask": self.asks[key]}, uid)
+        elif k["name"] and re.fullmatch(r"[\d.:a-f]+", self.asks[key]["to"]):
+            self.asks[key]["to"] = k["name"]
+        w = self.waiting[key]
+        w.append((time.monotonic(), number, k))
+        if len(w) > 60:
+            self.queue.answer(w.pop(0)[1], netfilter.DROP)
+
+    def stale(self):
+        """Nobody answered for a while: say no to what waits, and keep the question open."""
+        for key, w in self.waiting.items():
+            while w and time.monotonic() - w[0][0] > 45:
+                self.queue.answer(w.pop(0)[1], netfilter.REPEAT, NO)
+        self.after(5, self.stale)
+
+    def let(self, app, may, info=None):
+        if may not in ("all", "home", "none"):
+            raise No("Unknown answer.")
+        a = self.s["apps"].get(app)
+        if not a:
+            if not info:
+                raise No("That app is not in the list.")
+            a = self.s["apps"][app] = {**info, "may": may, "since": int(time.time()), "last": int(time.time())}
+        elif may != "all" and may != a["may"]:
+            a["may"] = may
+            self.number(app, fresh=True)
+        a["may"] = may
+        for _, number, k in self.waiting.pop("app:" + app, []):
+            self.verdict(number, k, app, may)
+        self.asks.pop("app:" + app, None)
+        self.changed()
+
+    # ---------- others trying to come in ----------
+    def knock(self, k):
+        if not k or k["proto"] not in ("tcp", "udp"):
+            return
+        self.today()
+        now, src, l = int(time.time()), str(k["src"]), self.s["log"]
+        near = any(k["src"] in n for n in NEAR)
+        old = next((x for x in l[:30] if x["from"] == src and x["port"] == k["dport"] and now - x["t"] < 600), None)
+        if old:
+            old["n"], fresh = old["n"] + 1, False
+            if now - old["t"] < 20:  # the same try, sent once more
+                return
+            old["t"] = now
+        else:
+            fresh = True
+            l.insert(0, {"t": now, "from": src, "port": k["dport"], "proto": k["proto"], "what": WHAT.get(k["dport"], ""), "n": 1, "near": near})
+            del l[200:]
+        self.s["stopped"] += 1
+        self.dirty = True
+        seen = self.knocks.setdefault(src, set())
+        seen.add(k["dport"])
+        if len(self.knocks) > 500:
+            self.knocks.clear()
+        if fresh and (not near or len(seen) == 6) and now - self.told > 1800:
+            self.told = now
+            self.send_all({"ev": "stopped", "from": src, "what": WHAT.get(k["dport"], f"door {k['dport']}"), "many": len(seen) > 5})
+        if fresh and near and not LIVE and any(self.is_home(n["uuid"]) for n in self.net["nets"]) and not any(d["p"] == k["dport"] for d in self.s["doors"]):
+            key = f"door:{k['proto']}:{k['dport']}"
+            app = key not in self.asks and self.programs.listener(k["proto"], k["dport"])
+            if app:
+                self.asks[key] = {"id": key, "kind": "door", "uid": None, "name": app["name"], "icon": app["icon"], "to": src, "port": k["dport"], "proto": k["proto"]}
+                self.send_all({"ev": "ask", "ask": self.asks[key]})
+        self.changed(quick=False)
+
+    # ---------- counting ----------
+    def today(self):
+        day = time.strftime("%Y-%m-%d")
+        if day != self.s["day"]:
+            self.s.update(day=day, used={}, stopped=0)
+
+    def count(self):
+        self.today()
+        code, text, _ = out("nft", "-j", "list", "set", "inet", "upario", "used")
+        try:
+            elems = next(x["set"] for x in json.loads(text)["nftables"] if "set" in x).get("elem", []) if not code else []
+        except (ValueError, KeyError, StopIteration):
+            elems = []
+        for e in (x["elem"] for x in elems if "elem" in x):
+            n, size = e["val"] & 0xffff, e["counter"]["bytes"]
+            app, new = self.numbers.get(n), size - self.counted.get(n, 0)
+            self.counted[n] = size
+            if app and new > 0:
+                self.s["used"][app] = self.s["used"].get(app, 0) + new
+                self.dirty = True
+
+    def keep(self):
+        self.count()
+        if self.dirty:
+            self.save()
+        self.after(300, self.keep)
+
+    # ---------- networks and the VPN ----------
+    def refresh(self):
+        """Called whenever something about the networks may have changed."""
+        if self.looking:
+            self.again = True
+            return
+        self.looking = True
+        began = time.monotonic()
+
+        def seen(net):
+            self.looking = False
+            if began < self.settled:  # it looked while a VPN was still changing, so what it saw is old
+                self.again = False
+                return self.refresh()
+            self.found(net)
+        self.work(look, seen)
+
+    def look_again(self, then):
+        """After a VPN changed: look now, and only then answer."""
+        self.settled = time.monotonic()
+
+        def seen(net):
+            self.busy = ""
+            self.found(net)
+            then()
+        self.work(look, seen)
+
+    def found(self, net):
+        if self.again:
+            self.again = False
+            self.after(.5, self.refresh)
+        if isinstance(net, Exception):
+            return print(f"networks: {net!r}", file=sys.stderr, flush=True)
+        was, self.net = self.net, net
+        if self.s["places"] is None:
+            # The first time: networks this computer already knows with a password, or by cable, are home.
+            self.s["places"] = {} if LIVE else {u: "home" for u in net["saved"]}
+            for n in net["nets"]:
+                if not n["safe"]:
+                    self.s["places"][n["uuid"]] = "pub"
+        for key in [k for k in self.asks if k.startswith("net:") and k[4:] not in [n["uuid"] for n in net["nets"]]]:
+            del self.asks[key]
+        for n in net["nets"]:
+            key = "net:" + n["uuid"]
+            if n["uuid"] in self.places() or key in self.asks:
+                continue
+            if not n["safe"]:  # anyone can join it, so there is nothing to ask
+                self.s["places"][n["uuid"]] = "pub"
+                self.send_all({"ev": "open", "name": n["name"]})
+            elif not LIVE:
+                self.asks[key] = {"id": key, "kind": "net", "uid": None, "name": n["name"], "wifi": n["wifi"]}
+                self.send_all({"ev": "ask", "ask": self.asks[key]})
+        for v in net["vpns"]:
+            if v["uuid"] not in self.servers and v["servers"]:
+                self.servers[v["uuid"]] = []
+                self.work(lambda v=v: (v["uuid"], addresses(v["servers"])), self.resolved)
+        on = next((u for u in net["on"] if self.vpn(u)), "")
+        if on and not self.busy and on != self.s["wanted"]:  # somebody started it in another way
+            self.s.update(wanted=on, vpn=on)
+        self.watch_vpn(on)
+        if was != net:
+            self.changed(rules=True)
+
+    def resolved(self, r):
+        if not isinstance(r, Exception) and r[1]:
+            self.servers[r[0]] = r[1]
+            self.changed(rules=True)
+        elif not isinstance(r, Exception):
+            self.servers.pop(r[0], None)
+
+    def watch_vpn(self, on):
+        want = self.s["wanted"]
+        if want and not self.vpn(want) and not self.busy:  # it was removed
+            self.s["wanted"] = want = ""
+        if want and on == want:
+            if self.dropped:
+                self.send_all({"ev": "vpn", "what": "back", "name": self.vpn(want)["name"]})
+            self.dropped, self.tries = False, 0
+        elif want and not self.busy:
+            if not self.dropped:
+                self.dropped = True
+                self.send_all({"ev": "vpn", "what": "dropped", "name": self.vpn(want)["name"], "held": self.held()})
+                self.after(3, self.retry)
+        elif not want and not self.busy:
+            self.dropped = False
+            # On Wi-Fi that is not home, once it really leads to the internet: before that, a sign-in page may be in the way.
+            n = next((n for n in self.net["nets"] if n["wifi"]), None)
+            if n and self.s["strangers"] and not self.is_home(n["uuid"]) and "net:" + n["uuid"] not in self.asks and self.vpn(self.s["vpn"]) and self.net["online"] == "full" and self.tried != n["uuid"]:
+                self.tried = n["uuid"]
+                self.vpn_up(self.s["vpn"], lambda r: isinstance(r, No) or self.send_all({"ev": "vpn", "what": "by itself", "name": self.vpn(self.s["vpn"])["name"]}))
+            if not n:
+                self.tried = ""
+
+    def retry(self):
+        if self.dropped and self.s["wanted"] and not self.busy:
+            self.tries += 1
+            if self.net["nets"]:
+                self.vpn_up(self.s["wanted"], lambda r: None, again=True)
+            else:
+                self.after(10, self.retry)
+
+    def vpn_up(self, uuid, then, again=False):
+        v = self.vpn(uuid)
+        if not v:
+            return then(No("That VPN is not here any more."))
+        if self.busy:
+            return then(No("One moment, it is still connecting."))
+        before = self.s["wanted"]
+        self.busy, self.vpnerror = uuid, ""
+
+        def go():
+            there = addresses(v["servers"])
+            if v["servers"] and not there and not self.servers.get(uuid):
+                return 1, "", "no address"
+            if there:
+                self.call(lambda: self.servers.__setitem__(uuid, there))
+            self.call(lambda: (self.s.update(wanted=uuid, vpn=uuid), self.changed(rules=True)))
+            for other in set(self.net["on"]) - {uuid}:
+                out("nmcli", "-w", "10", "connection", "down", "uuid", other)
+            return out("nmcli", "-w", "45", "connection", "up", "uuid", uuid, timeout=60)
+
+        def done(r):
+            err = "" if not isinstance(r, Exception) and r[0] == 0 else str(r if isinstance(r, Exception) else r[2] or r[1])
+            if err:
+                print("vpn: " + err, file=sys.stderr, flush=True)
+                said = "The name or password was not accepted." if re.search(r"secrets|auth|login|password", err, re.I) else "Its server was not found. Check the address and your internet connection." if "no address" in err or "resolve" in err.lower() else "Its server did not answer. Try again, or check what your VPN company gave you."
+                if again:
+                    self.dropped = True
+                    self.after(min(120, 10 * self.tries), self.retry)
+                else:
+                    self.s["wanted"] = before if before != uuid else ""
+                    self.vpnerror = said
+                self.changed(rules=True)
+                return self.look_again(lambda: then(No(said)))
+            self.look_again(lambda: (self.changed(rules=True), then(True)))
+        self.changed()
+        self.work(go, done)
+
+    def vpn_down(self, then):
+        ids = set(self.net["on"]) | ({self.s["wanted"]} if self.s["wanted"] else set())
+        self.s["wanted"], self.dropped, self.vpnerror = "", False, ""
+        self.tried = next((n["uuid"] for n in self.net["nets"] if n["wifi"]), "")  # not by itself again on this network
+
+        def done(_):
+            self.look_again(lambda: (self.changed(rules=True), then(True)))
+        self.busy = "down"
+        self.work(lambda: [out("nmcli", "-w", "15", "connection", "down", "uuid", u) for u in ids if u], done)
+
+    # ---------- talking to the desktop ----------
+    def state(self):
+        self.count()
+        s, first = self.s, next(iter(self.net["nets"]), None)
+        v = self.vpn(s["wanted"])
+        return {**{k: s[k] for k in ("on", "ask", "cut", "kill", "strangers", "vboot", "print", "stopped")}, "error": self.error,
+                "place": "none" if not first else "home" if self.is_home(first["uuid"]) else "pub", "net": first and {"name": first["name"], "uuid": first["uuid"], "wifi": first["wifi"]},
+                "log": s["log"][:60], "apps": sorted(({"id": i, "used": s["used"].get(i, 0), **a} for i, a in s["apps"].items()), key=lambda a: (-a["used"], a["name"].lower())), "doors": s["doors"],
+                "vpns": [{k: x[k] for k in ("uuid", "name", "kind", "full")} | {"server": ", ".join(x["servers"][:2]), "on": x["uuid"] in self.net["on"], "busy": x["uuid"] == self.busy} for x in self.net["vpns"]],
+                "vpn": {"name": v["name"] if v else "", "uuid": s["wanted"], "on": bool(s["wanted"]) and s["wanted"] in self.net["on"], "dropped": self.dropped, "held": self.held(), "busy": self.busy, "error": self.vpnerror}, "asks": list(self.asks.values())}
+
+    def changed(self, rules=False, quick=True):
+        self.dirty = True
+        if quick:  # an answer of a person must survive anything that comes next
+            self.save()
+        if rules:
+            self.rules()
+        if not getattr(self, "soon", False):
+            self.soon = True
+            self.after(.15 if quick else 2, self.spread)
+
+    def spread(self):
+        self.soon = False
+        if self.dirty:
+            self.save()
+        self.send_all({"ev": "changed"})
+
+    def watchers(self, uid):
+        return [c for c in self.clients.values() if c["watch"] and c["uid"] == uid]
+
+    def send_all(self, event, uid=None):
+        for c in list(self.clients.values()):
+            if c["watch"] and (uid is None or c["uid"] == uid):
+                self.send(c, event)
+
+    def send(self, c, what):
+        try:
+            c["sock"].sendall((json.dumps(what) + "\n").encode())
+        except OSError:
+            self.drop(c)
+
+    def drop(self, c):
+        if self.clients.pop(c["sock"].fileno(), None):
+            self.sel.unregister(c["sock"])
+            c["sock"].close()
+
+    def came(self, server):
+        s, _ = server.accept()
+        pid, uid, _ = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+        s.settimeout(2)
+        self.clients[s.fileno()] = c = {"sock": s, "pid": pid, "uid": uid, "watch": False, "text": b""}
+        self.sel.register(s, selectors.EVENT_READ, lambda: self.heard(c))
+
+    def heard(self, c):
+        try:
+            data = c["sock"].recv(65536)
+        except OSError:
+            data = b""
+        c["text"] += data
+        if not data or len(c["text"]) > 1 << 17:
+            return self.drop(c)
+        while b"\n" in c["text"]:
+            line, c["text"] = c["text"].split(b"\n", 1)
+            try:
+                q = json.loads(line)
+                op, a = q["op"], q.get("args", [])
+                fn = getattr(self, "do_" + op) if re.fullmatch(r"[a-z_]{2,12}", op) else None
+                reply = lambda r, i=q.get("id"): self.send(c, {"id": i, "error": str(r)} if isinstance(r, Exception) else {"id": i, "ok": r})
+                fn(c, reply, *a)
+            except No as e:
+                reply(e)
+            except Exception as e:  # nonsense from a client must never stop the firewall
+                print(f"request: {e!r}", file=sys.stderr, flush=True)
+                self.send(c, {"id": None, "error": "Bad request."})
+
+    @staticmethod
+    def owner_of_pc(uid):
+        try:
+            u = pwd.getpwuid(uid)
+            return uid == 0 or u.pw_name in grp.getgrnam("sudo").gr_mem or u.pw_gid == grp.getgrnam("sudo").gr_gid
+        except KeyError:
+            return False
+
+    def allowed(self, c, strong, then, reply):
+        """Opening something always asks for the password. Other changes only for people who do not manage this computer."""
+        if c["uid"] == 0 or not strong and self.owner_of_pc(c["uid"]):
+            return then()
+        start = read(f"/proc/{c['pid']}/stat").rsplit(")", 1)[-1].split()
+        if len(start) < 20:
+            return reply(No("This program is gone."))
+        ask = lambda: out("pkcheck", "--action-id", "os.updraft.guard", "--process", f"{c['pid']},{start[19]},{c['uid']}", "--allow-user-interaction", timeout=180)[0]
+        self.work(ask, lambda r: then() if r == 0 else reply(No("You need to enter the password of an administrator for that.")))
+
+    def do_state(self, c, reply):
+        reply(self.state())
+
+    def do_watch(self, c, reply):
+        c["watch"] = True
+        reply({"asks": [a for a in self.asks.values() if a["uid"] in (None, c["uid"])]})
+
+    def do_set(self, c, reply, key, value):
+        if key == "place":
+            first = next(iter(self.net["nets"]), None)
+            if value not in ("home", "pub", "cut") or not first and value != "cut":
+                raise No("Connect to a network first.")
+        elif key not in ("on", "ask", "kill", "strangers", "vboot", "print") or not isinstance(value, bool):
+            raise No("Unknown setting.")
+
+        def then():
+            if key == "place":
+                self.s["cut"] = value == "cut"
+                if value != "cut":
+                    self.s["places"] = {**self.places(), first["uuid"]: value}
+                    self.asks.pop("net:" + first["uuid"], None)
+            else:
+                self.s[key] = value
+                if key == "ask" and not value:
+                    for k in [k for k in self.asks if k.startswith("app:")]:
+                        self.let(k[4:], "all", {x: self.asks[k][x] for x in ("name", "icon")})
+            self.changed(rules=True)
+            self.watch_vpn(next((u for u in self.net["on"] if self.vpn(u)), ""))
+            reply(self.state())
+        self.allowed(c, key in ("on", "print") and value == (key == "print"), then, reply)
+
+    def do_app(self, c, reply, app, may):
+        self.allowed(c, False, lambda: (self.let(app, may), reply(self.state())), reply)
+
+    def do_forget(self, c, reply, app):
+        def then():
+            if self.s["apps"].pop(app, None):
+                self.number(app, fresh=True)
+            self.changed()
+            reply(self.state())
+        self.allowed(c, False, then, reply)
+
+    def do_answer(self, c, reply, key, say):
+        a = self.asks.get(key)
+        if not a or a["uid"] not in (None, c["uid"]) and c["uid"]:
+            raise No("That question is gone.")
+        if a["kind"] == "app":
+            self.let(key[4:], say, {x: a[x] for x in ("name", "icon")})
+            return reply(True)
+        if a["kind"] == "net":
+            if say not in ("home", "pub"):
+                raise No("Unknown answer.")
+
+            def then():
+                self.s["places"] = {**self.places(), key[4:]: say}
+                self.asks.pop(key, None)
+                self.changed(rules=True)
+                self.refresh()
+                reply(True)
+            return self.allowed(c, False, then, reply)
+
+        def door():
+            self.asks.pop(key, None)
+            self.s["doors"].append({"n": a["name"], "p": a["port"], "proto": a["proto"], "on": say == "open"})
+            self.changed(rules=True)
+            reply(True)
+        self.allowed(c, say == "open", door, reply)
+
+    def do_door(self, c, reply, what, port, proto="tcp", name=""):
+        old = next((d for d in self.s["doors"] if d["p"] == port and d["proto"] == proto), None)
+        if type(port) is not int or not 0 < port < 65536 or proto not in ("tcp", "udp", "both") or what not in ("add", "on", "off", "drop") or what != "add" and not old:
+            raise No("A door has a number from 1 to 65535.")
+        if what == "add" and old and old["on"]:
+            raise No("That door is open already.")
+
+        def then():
+            if old and what in ("drop", "add"):
+                self.s["doors"].remove(old)
+            if what == "add":
+                self.s["doors"].append({"n": re.sub(r"\s+", " ", str(name)).strip()[:30] or f"Door {port}", "p": port, "proto": proto, "on": True})
+            elif old:
+                old["on"] = what == "on"
+            self.changed(rules=True)
+            reply(self.state())
+        self.allowed(c, what in ("add", "on"), then, reply)
+
+    def do_vpn(self, c, reply, uuid):
+        self.allowed(c, False, lambda: self.vpn_up(uuid, lambda r: reply(r if isinstance(r, Exception) else self.state())) if uuid else self.vpn_down(lambda r: reply(self.state())), reply)
+
+    def do_refresh(self, c, reply):
+        """After a VPN was added or removed."""
+        self.servers.clear()
+        self.look_again(lambda: reply(self.state()))
+
+    # ---------- the loop ----------
+    def after(self, seconds, fn):
+        self.jobs.append((time.monotonic() + seconds, fn))
+
+    def call(self, fn):
+        """Run something in the main loop, from a helper thread."""
+        self.results.append(fn)
+        try:
+            self.wake_w.send(b"x")
+        except BlockingIOError:
+            pass
+
+    def work(self, fn, then):
+        def go():
+            try:
+                r = fn()
+            except Exception as e:
+                r = e
+            self.call(lambda: then(r))
+        self.pool.submit(go)
+
+    def woke(self):
+        try:
+            self.wake_r.recv(4096)
+        except BlockingIOError:
+            pass
+        while self.results:
+            self.results.popleft()()
+
+    def ears(self):
+        """nmcli says when a network or a VPN comes or goes. It waits by itself while NetworkManager is not there yet."""
+        try:
+            p = subprocess.Popen(["nmcli", "monitor"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, env=ENV)
+        except OSError:
+            return self.after(60, self.ears)
+        os.set_blocking(p.stdout.fileno(), False)
+        self.ear = p
+
+        def heard():
+            data = p.stdout.read()
+            if data == b"":
+                self.sel.unregister(p.stdout)
+                p.wait()
+                self.after(5, self.ears)
+            self.refresh()
+        self.sel.register(p.stdout, selectors.EVENT_READ, heard)
+        self.refresh()
+
+    def run(self):
+        self.rules(first=True)
+        self.queue, self.log = netfilter.Queue(NUMBER), None
+        self.sel.register(self.queue.sock, selectors.EVENT_READ, lambda: [self.safely(self.packet, *p) for p in self.queue.packets()])
+        try:
+            self.log = netfilter.Log(NUMBER)
+            self.sel.register(self.log.sock, selectors.EVENT_READ, lambda: [self.safely(self.knock, k) for k, _ in self.log.packets()])
+        except OSError as e:
+            print(f"log: {e}", file=sys.stderr, flush=True)
+        self.sel.register(self.wake_r, selectors.EVENT_READ, self.woke)
+        os.makedirs(os.path.dirname(SOCKET), exist_ok=True)
+        if os.path.exists(SOCKET):
+            os.remove(SOCKET)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        server.bind(SOCKET)
+        os.chmod(SOCKET, 0o666)
+        server.listen(16)
+        self.sel.register(server, selectors.EVENT_READ, lambda: self.came(server))
+        stop = []
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: stop.append(1))
+        signal.set_wakeup_fd(self.wake_w.fileno(), warn_on_full_buffer=False)
+        tell_systemd("READY=1")
+        self.ears()
+        self.after(5, self.stale)
+        self.after(60, self.keep)
+        ping = 0
+        while not stop:
+            now = time.monotonic()
+            if now - ping > 20:
+                ping = now
+                tell_systemd("WATCHDOG=1")
+            for job in [j for j in self.jobs if j[0] <= now]:
+                self.jobs.remove(job)
+                self.safely(job[1])
+            wait = min([20] + [j[0] - time.monotonic() for j in self.jobs])
+            for key, _ in self.sel.select(max(0, wait)):
+                self.safely(key.data)
+        self.count()
+        self.save()
+        getattr(self, "ear", None) and self.ear.terminate()
+        os._exit(0)  # without waiting for a VPN that is still connecting
+
+    @staticmethod
+    def safely(fn, *a):
+        try:
+            fn(*a)
+        except Exception:
+            import traceback
+            traceback.print_exc()
+
+
+if __name__ == "__main__":
+    if os.geteuid():
+        sys.exit("This is started by the system, not by hand.")
+    Guard().run()
