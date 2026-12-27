@@ -63,17 +63,19 @@ The release button puts the new version on the branch `updates`. Render sees tha
 
 ## License keys
 
-The second button: open Actions, choose "License keys", press "Run workflow" and pick what to do.
+You make and manage them on the admin page of the website: https://upario.netlify.app/admin/. See the [website's guide](../website/README.md) for how it works and what to do if you forget the password.
 
-- **Make new keys:** write who it is for, such as "Order 1001". When the run is finished, open it. The key is on that page. Copy it, because the list only keeps its last 5 characters.
-- **Turn a key off or on:** give the key, or its last 5 characters.
-- **Show all keys:** the list, with who each one is for.
+- **Make a key:** write who it is for, such as "Order 1001". Copy the key right away, because it is shown only once and the list only keeps its last 5 characters.
+- **Turn a key off or on:** use the switch beside it.
+- **Price and trial:** the price, the link to your shop and the length of the trial.
 
-A buyer opens Settings, then Licence, and types the key in. It works about a minute after the run has finished.
+The button "License keys" under Actions was the way to do this before the website. It now only points to the admin page.
+
+A buyer opens Settings, then Licence, and types the key in. It works once the admin page says that computers can see your latest changes, usually within a few minutes.
 
 What a key controls: new versions of Upario, once the trial is over. The computer, the files on it and security fixes keep working without one. One key works on any number of computers. If a key gets around, turn it off and give the buyer a new one.
 
-The trial length, the price and the link to your shop are in `shop.json` on the branch `updates`. The names you write are in `keys.json` there, so do not make this repository public without removing them first, history included.
+Names of buyers are kept on Netlify. A few from before the website are in `keys.json` on the branch `updates` and in `website/netlify/lib/start.json`, so do not make this repository public without removing them first, history included.
 
 ## Your own host instead, with license keys
 

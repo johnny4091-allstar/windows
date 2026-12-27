@@ -25,7 +25,7 @@ If the website does not answer, the update site keeps the list it already has.
 
 ## Switching it on
 
-Until this is done, the admin page only offers a look around with sample keys.
+This is done. Follow it again for a new website or a new update site. Until then, the admin page only offers a look around with sample keys.
 
 1. Netlify, project `upario`, Environment variables: `ADMIN_PASSWORD`, at least 12 characters, marked as secret.
 2. Render, `updraft-updates`, Settings, Deploy Hook: copy the address into Netlify as `RENDER_HOOK`, also as a secret.

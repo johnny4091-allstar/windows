@@ -1,4 +1,5 @@
 # The licence key button: Actions > License keys > Run workflow.
+# The admin page of the website does this now, so the button only points there. See os/README.md.
 # It changes the list of keys on the branch "updates" and waits until Upario computers see the change.
 name: License keys
 
