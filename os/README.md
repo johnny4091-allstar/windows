@@ -104,6 +104,17 @@ The logos and names belong to the makers of those programs. Some makers have rul
 
 Programs from Debian get security fixes by themselves. Programs from Flathub update once a day. The first one from Flathub also downloads shared parts of 1 GB or more.
 
+## The parts of a computer
+
+`shell/hardware.py` finds the parts and watches for changes, such as a headphone plug, a second screen or a closed lid. `shell/part` makes the few changes that need an administrator. The pages are in `../preview/parts.js`.
+
+- **Test it** with `python3 os/tests/parts.py`. It uses the made-up computers in `tests/computers.py`: a laptop, a folding laptop, a gaming PC and a virtual one. Add one there when a customer's computer is not understood.
+- **Fingerprint:** works with the readers Debian's `fprintd` knows. The password always works too. On the sign-in screen the reader is asked first, and the password can be typed after 10 seconds.
+- **Printers:** those made since about 2012 need no driver. Older ones can use "Printers" in App Depot.
+- **NVIDIA:** the button downloads about 180 MB and builds the driver, which takes a few minutes. It says so when Secure Boot is on, because that blocks it. If the driver cannot be built, everything goes back to how it was.
+- **Not there:** signing in with a face, and swiping with three fingers. Debian has no ready program for either.
+- **After an update**, programs that a new version needs are fetched in the background by `updraft-parts.timer`. List new ones under `Recommends` in `stages/deb.sh` and in `packages.list`, not under `Depends`. Otherwise a freshly installed computer refuses the update.
+
 ## Faster uploads
 
 Upario sends data with BBR, which is part of Linux, instead of the usual method. Measured between simulated machines on a 20 Mbit/s upload line with 40 ms delay:
@@ -121,7 +132,8 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | --- | --- |
 | `shell/updraft-shell` | The desktop program: windows, taskbar, launcher, notifications |
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
-| `shell/helper`, `shell/password` | The only parts that run as administrator: updates, App Depot, changing your password |
+| `shell/hardware.py` | Finds the parts of the computer and changes their settings. See above |
+| `shell/helper`, `shell/part`, `shell/password` | The only parts that run as administrator: updates, App Depot, parts of the computer, changing your password |
 | `shell/wine` | Opens a Windows program with Wine, or asks which one |
 | `updates/` | The update site, the upload to it and the license keys. See above |
 | `programs/` | The programs in App Depot. See above |
@@ -131,6 +143,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `packages.list` | Everything installed from Debian |
 | `setup/` | Upario Setup, the Windows program customers download |
 | `stages/` | The build steps |
+| `tests/` | Made-up computers to test `hardware.py` with |
 
 ## The old name
 

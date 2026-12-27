@@ -8,7 +8,7 @@ work | abiword | AbiWord | Light word processor
 work | calibre | Calibre | Manage and convert e-books | app=calibre-gui.desktop
 work | gnome-contacts | Contacts | Address book
 work | dia | Dia | Flow charts and diagrams
-work | simple-scan | Document Scanner | Scan paper to a file
+work | simple-scan sane-airscan | Document Scanner | Scan paper to a file
 work | flathub:com.jgraph.drawio.desktop | draw.io | Diagrams and flow charts
 work | endeavour | Endeavour | To-do lists
 work | evolution | Evolution | Email, calendar and tasks in one window
@@ -283,7 +283,7 @@ tools | flathub:org.openrgb.OpenRGB | OpenRGB | Keyboard and case lights
 tools | seahorse | Passwords and Keys | Saved passwords and keys
 tools | flathub:io.github.peazip.PeaZip | PeaZip | Opens over 200 archive types
 tools | piper | Piper | Gaming mouse buttons
-tools | system-config-printer cups printer-driver-all | Printers | Add and manage printers
+tools | system-config-printer printer-driver-all | Printers | Drivers for older printers
 tools | flathub:me.proton.Mail | Proton Mail | Encrypted email
 tools | flathub:me.proton.Pass | Proton Pass | Passwords and aliases
 tools | flathub:com.protonvpn.www | Proton VPN | Private internet connection

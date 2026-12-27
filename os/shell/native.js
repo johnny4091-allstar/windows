@@ -49,7 +49,7 @@ const there=id=>programs.some(p=>p.id===id), nameOf=k=>APPS[k]?.t||programs.find
 const extra=()=>programs.filter(p=>!p.hide&&!ours.has(p.id));
 
 /* ---------- windows: each app gets one from the system's window manager ---------- */
-const dress=d=>{const r=d.documentElement;r.className=root.className;r.style.cssText=root.style.cssText;d.body.dataset.shape=document.body.dataset.shape||'';if(root.dataset.theme)r.dataset.theme=root.dataset.theme;else delete r.dataset.theme;['mono','calm','bottom'].forEach(c=>d.body.classList.toggle(c,document.body.classList.contains(c)))};
+const dress=d=>{const r=d.documentElement;r.className=root.className;r.style.cssText=root.style.cssText;d.body.dataset.shape=document.body.dataset.shape||'';if(root.dataset.theme)r.dataset.theme=root.dataset.theme;else delete r.dataset.theme;['mono','calm','bottom','tablet'].forEach(c=>d.body.classList.toggle(c,document.body.classList.contains(c)))};
 const child=(name,title,size,cls,html)=>{const v=window.open('about:blank#'+name,name,size);if(!v)return null;const d=v.document;
   d.open();d.write(`<!doctype html><html lang="en"><head><meta charset="utf-8"><base href="${HOME}"><title>${esc(title)}</title><link rel="stylesheet" href="${HOME}style.css"><link rel="stylesheet" href="${HOME}os.css"></head><body class="${cls}">${html}</body></html>`);d.close();
   d.addEventListener('pointerdown',hide,true);dress(d);return v};
@@ -89,7 +89,7 @@ $('#rail').onclick=e=>{const t=e.target.closest('button');if(!t)return;tip();if(
 $('#rail').oncontextmenu=e=>{e.preventDefault();e.stopPropagation();const k=e.target.closest('.app')?.dataset.app;if(!k)return;const l=groups().get(APPS[k]?.prog||k);hide();
   barMenu(e.clientX,e.clientY,[APPS[k]?.prog&&['New window',()=>openApp(k)],!l&&!wins.has(k)&&!APPS[k]?.prog&&['Open',()=>openApp(k)],(l||wins.has(k))&&['Close',()=>l?l.forEach(w=>call('window',w.xid,'close')):shut(k)]])};
 const HIDE=hide;
-hide=()=>{const open=!$('#launch').hidden||!$('#quick').hidden;HIDE();if(open)call('focus',false);shape()};
+hide=()=>{const open=['#launch','#quick','#pick'].some(q=>!$(q).hidden);HIDE();if(open)call('focus',false);shape()};
 const MENU=menu;menu=(x,y,l)=>{MENU(x,y,l.filter(Boolean).map(([t,f])=>[t,()=>{f();shape()}]));shape()};
 launch=()=>{hide();tip();$('#toasts').innerHTML='';const l=$('#launch');l.hidden=false;
   l.innerHTML=`<input class="field" id="seek" placeholder="Search apps, files and settings" aria-label="Search apps, files and settings" autocomplete="off" spellcheck="false"><div class="apps"></div><div class="recent" data-t="Recent"></div><div class="row foot" style="margin-top:14px"><b class="me">${esc(S.user||DATA.about?.user||'')}</b><button class="btn" data-p="lock">Lock</button><button class="btn" data-p="sleep">Sleep</button><button class="btn" data-p="boot">Restart</button><button class="btn" data-p="off">Shut down</button></div>`;
@@ -103,7 +103,7 @@ $('#launch').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)retur
 
 /* Only the visible parts of the overlay take clicks. With a panel open the whole screen does, so a press outside closes it. */
 let shapeT=0,shapeWas='';
-const shape=()=>{cancelAnimationFrame(shapeT);shapeT=requestAnimationFrame(()=>{const any=['#launch','#quick','#ctx'].some(q=>!$(q).hidden)||$('#over').firstChild;
+const shape=()=>{cancelAnimationFrame(shapeT);shapeT=requestAnimationFrame(()=>{const any=['#launch','#quick','#ctx','#pick'].some(q=>!$(q).hidden)||$('#over').firstChild;
   const r=any?[[0,0,innerWidth,innerHeight]]:['#rail','#pill','#note',...document.querySelectorAll('.toast')].map(q=>typeof q==='string'?$(q):q).filter(n=>n&&!n.hidden).map(n=>{const b=n.getBoundingClientRect();return[Math.floor(b.x),Math.floor(b.y),Math.ceil(b.width)+1,Math.ceil(b.height)+1]}),s=JSON.stringify(r);
   if(s!==shapeWas){shapeWas=s;call('shape',r)}})};
 new MutationObserver(shape).observe($('#toasts'),{childList:true});new MutationObserver(shape).observe($('#over'),{childList:true});new ResizeObserver(shape).observe($('#pill'));addEventListener('resize',shape);

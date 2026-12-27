@@ -11,12 +11,24 @@
       <property name="&lt;Super&gt;l" type="string" value="light-locker-command --lock"/>
       <property name="Print" type="string" value="xfce4-screenshooter -f"/>
       <property name="&lt;Super&gt;&lt;Shift&gt;s" type="string" value="xfce4-screenshooter -r"/>
-      <property name="XF86AudioRaiseVolume" type="string" value="wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"/>
-      <property name="XF86AudioLowerVolume" type="string" value="wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"/>
-      <property name="XF86AudioMute" type="string" value="wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"/>
-      <property name="XF86AudioMicMute" type="string" value="wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle"/>
-      <property name="XF86MonBrightnessUp" type="string" value="brightnessctl -c backlight set 8%+"/>
-      <property name="XF86MonBrightnessDown" type="string" value="brightnessctl -c backlight set 8%-"/>
+      <property name="XF86AudioRaiseVolume" type="string" value="gapplication action os.updraft.Shell key &quot;'louder'&quot;"/>
+      <property name="XF86AudioLowerVolume" type="string" value="gapplication action os.updraft.Shell key &quot;'quieter'&quot;"/>
+      <property name="XF86AudioMute" type="string" value="gapplication action os.updraft.Shell key &quot;'mute'&quot;"/>
+      <property name="XF86AudioMicMute" type="string" value="gapplication action os.updraft.Shell key &quot;'mic'&quot;"/>
+      <property name="XF86MonBrightnessUp" type="string" value="gapplication action os.updraft.Shell key &quot;'brighter'&quot;"/>
+      <property name="XF86MonBrightnessDown" type="string" value="gapplication action os.updraft.Shell key &quot;'darker'&quot;"/>
+      <property name="XF86KbdLightOnOff" type="string" value="gapplication action os.updraft.Shell key &quot;'glow'&quot;"/>
+      <property name="XF86KbdBrightnessUp" type="string" value="gapplication action os.updraft.Shell key &quot;'glow-up'&quot;"/>
+      <property name="XF86KbdBrightnessDown" type="string" value="gapplication action os.updraft.Shell key &quot;'glow-down'&quot;"/>
+      <property name="XF86TouchpadToggle" type="string" value="gapplication action os.updraft.Shell key &quot;'pad'&quot;"/>
+      <property name="XF86AudioPlay" type="string" value="gapplication action os.updraft.Shell key &quot;'play'&quot;"/>
+      <property name="XF86AudioPause" type="string" value="gapplication action os.updraft.Shell key &quot;'play'&quot;"/>
+      <property name="XF86AudioNext" type="string" value="gapplication action os.updraft.Shell key &quot;'next'&quot;"/>
+      <property name="XF86AudioPrev" type="string" value="gapplication action os.updraft.Shell key &quot;'back'&quot;"/>
+      <property name="XF86PowerOff" type="string" value="gapplication action os.updraft.Shell key &quot;'power'&quot;"/>
+      <property name="XF86Sleep" type="string" value="gapplication action os.updraft.Shell key &quot;'sleep'&quot;"/>
+      <property name="XF86Display" type="string" value="gapplication action os.updraft.Shell screens"/>
+      <property name="&lt;Super&gt;p" type="string" value="gapplication action os.updraft.Shell screens"/>
     </property>
   </property>
   <property name="xfwm4" type="empty">

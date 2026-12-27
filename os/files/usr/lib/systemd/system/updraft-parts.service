@@ -1,0 +1,10 @@
+[Unit]
+Description=Fetch the programs this version of Upario works with
+Documentation=file:/usr/lib/updraft/helper
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/updraft/helper parts
+Nice=10
