@@ -225,7 +225,9 @@ def begin():
     global d
     start()
     d = Desktop()
-    s = d.ask("state")
+    until = time.time() + 15
+    while not (s := d.ask("state"))["net"] and time.time() < until:  # it looks for the network by itself, just after it starts
+        time.sleep(.1)
     same("starts", (s["error"], s["on"], s["place"], s["net"]["name"], s["asks"]), ("", True, "home", "Harbour", []))
     same("sees the VPNs", [(v["name"], v["kind"], v["server"], v["full"]) for v in s["vpns"]], [("Company: A", "OpenVPN", "198.51.100.7", True), ("Lab", "WireGuard", "203.0.113.10", False), ("My tunnel", "WireGuard", "203.0.113.10", True)])
 
