@@ -1,0 +1,5 @@
+[Desktop Entry]
+Name=Upario
+Comment=The sign-in screen of Upario
+Exec=/usr/lib/updraft/greeter
+Type=Application

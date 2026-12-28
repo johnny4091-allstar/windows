@@ -1,0 +1,6 @@
+Name: Forget wrong PINs after somebody signed in
+Default: no
+Priority: 0
+Auth-Type: Additional
+Auth:
+	optional	pam_exec.so quiet /usr/lib/updraft/pin ok

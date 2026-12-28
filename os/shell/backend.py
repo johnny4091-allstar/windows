@@ -271,8 +271,49 @@ def save_picture(name, data):
 
 
 # ---------- programs, updates, licence: the privileged half is in `helper` ----------
+PERSON = Path("/var/lib/updraft/people")
+
+
+def sign():
+    """How many numbers the PIN of this person has. Nobody can read the PIN itself."""
+    try:
+        return {"pin": int(json.loads(read(PERSON / f"{os.getuid()}.json") or "{}").get("pin", 0))}
+    except ValueError:
+        return {"pin": 0}
+
+
+def pin(new):
+    return helper("set" if new else "drop", stdin=new, path="/usr/lib/updraft/pin")
+
+
+def leave(name, data):
+    """For the sign-in screen, which cannot look into the home folder."""
+    d = PERSON / str(os.getuid())
+    if not d.is_dir():
+        raise Problem("Restart the computer first.")
+    new = d / (name + ".new")
+    new.write_bytes(data)
+    new.chmod(0o644)
+    new.replace(d / name)
+
+
+def me(d):
+    leave("me.json", json.dumps(d).encode()[:4000])
+
+
+def face(data):
+    """A picture of 256 by 256 as plain colours, so that the sign-in screen has no picture file to understand."""
+    if not data:
+        return (PERSON / str(os.getuid()) / "face").unlink(missing_ok=True)
+    raw = bytearray(base64.b64decode(data))
+    if len(raw) != 256 * 256 * 4:
+        raise Problem("That picture could not be used.")
+    raw[0::4], raw[2::4] = raw[2::4], raw[0::4]
+    leave("face", bytes(raw))
+
+
 def helper(*args, progress=None, stdin=None, path=HELPER):
-    p = subprocess.Popen(["pkexec", path, *(args if path == HELPER else ())], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    p = subprocess.Popen(["pkexec", path, *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if stdin:
         p.stdin.write(stdin)
     p.stdin.close()

@@ -1,0 +1,777 @@
+#!/usr/bin/python3 -I
+"""Upario's sign-in and lock screen. It draws and asks; who may come in is decided by LightDM and PAM, never here.
+It is started by `greeter`, which puts the plain sign-in screen in its place when this one stops by accident."""
+import faulthandler
+import sys
+
+if __name__ == "__main__":
+    faulthandler.dump_traceback_later(60, exit=True)  # not ready after a minute: give up, and the plain one takes over
+
+import json, math, os, re, shutil, signal, stat, subprocess, time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cairo
+import gi
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GLib, Gtk, Pango, PangoCairo
+import sky
+
+PEOPLE, ICONS, POWER = Path("/var/lib/updraft/people"), Path("/usr/share/updraft/signin"), Path("/sys/class/power_supply")
+COLOURS = ("#2a4df5", "#c8372d", "#1f8a55", "#7a3fc2", "#b4540a", "#0b7a8c", "#b0306e", "#46536b")
+NIGHTBLUE = (10 / 255, 21 / 255, 80 / 255)
+
+
+# ---------- what is known about a person ----------
+def small(path, most):
+    """A file somebody wrote themselves, so nothing about it is taken for granted."""
+    try:
+        with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as f:
+            s = os.fstat(f.fileno())
+            return f.read(most) if stat.S_ISREG(s.st_mode) and s.st_size <= most else b""
+    except OSError:
+        return b""
+
+
+def told(path):
+    try:
+        d = json.loads(small(path, 4096) or b"{}")
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+class Person:
+    def __init__(self, uid, login, name):
+        self.uid, self.login, self.name = uid, login, name or login
+        self.refresh()
+
+    def refresh(self):
+        d, me = told(PEOPLE / f"{self.uid}.json"), told(PEOPLE / str(self.uid) / "me.json")
+        self.pin = d["pin"] if isinstance(d.get("pin"), int) and 4 <= d["pin"] <= 8 and not d.get("off") else 0
+        self.off, self.finger = bool(d.get("off")), bool(d.get("finger"))
+        c = me.get("colour")
+        self.colour = sky.hexa(COLOURS[c if isinstance(c, int) and 0 <= c < len(COLOURS) else self.uid % len(COLOURS)])
+        self.h24 = me.get("h24") if isinstance(me.get("h24"), bool) else None
+        if isinstance(me.get("name"), str) and me["name"].strip():
+            self.name = me["name"].strip()[:30]
+        self.next = [(n["x"][:60], n["at"]) for n in me.get("next") or [] if isinstance(n, dict) and isinstance(n.get("x"), str) and isinstance(n.get("at"), (int, float))] if isinstance(me.get("next"), list) else []
+        raw = small(PEOPLE / str(self.uid) / "face", 256 * 256 * 4)  # plain colours of one size, so no picture has to be understood here
+        self.face = cairo.ImageSurface.create_for_data(bytearray(raw), cairo.FORMAT_RGB24, 256, 256) if len(raw) == 256 * 256 * 4 else None
+
+
+def finger_opens(path="/etc/pam.d/common-auth"):
+    """True when the owner has switched on signing in with a finger."""
+    t = small(path, 65536).decode("utf-8", "replace")
+    return bool(re.search(r"^auth[^\n]*service = lightdm[^\n]*\n(auth[^\n]*updraft/pin empty[^\n]*\n)auth[^\n]*pam_fprintd", t, re.M))
+
+
+def battery():
+    for d in sorted(POWER.glob("*")) if POWER.is_dir() else []:
+        get = lambda n: small(d / n, 200).decode("ascii", "replace").strip()
+        if get("type") != "Battery" or get("scope") == "Device" or not get("capacity").isdigit():
+            continue
+        how = get("status")
+        left = ""
+        try:
+            full, rate = (int(get("energy_now")), int(get("power_now"))) if get("energy_now") else (int(get("charge_now")), int(get("current_now")))
+            h = full / rate if how == "Discharging" and rate > 0 else 0
+            left = "" if not .05 < h < 40 else f"About {round(h * 60 / 5) * 5} minutes left" if h < 1 else f"About {round(h)} hour{'s' if round(h) > 1 else ''} left"
+        except ValueError:
+            pass
+        return int(get("capacity")), how == "Charging", "Charging" if how == "Charging" else "Full" if how == "Full" else left or ("Plugged in" if how == "Not charging" else "On battery")
+    return None
+
+
+# ---------- the conversation with LightDM ----------
+class Talk:
+    """About one person at a time. A finger on the reader is waited for while nothing is typed. Typing never waits for the
+    reader: what is typed ends that wait and starts a new conversation."""
+
+    def __init__(self, greeter, tell):
+        self.g, self.tell, self.empty = greeter, tell, 0
+        self.name, self.finger, self.word, self.open, self.answered = None, False, None, False, False
+        greeter.connect("show-prompt", self.prompt)
+        greeter.connect("show-message", self.message)
+        greeter.connect("authentication-complete", self.complete)
+
+    def begin(self, name, finger=False, word=None):
+        if self.g.get_in_authentication():
+            self.g.cancel_authentication()
+        self.name, self.finger, self.word, self.open, self.answered = name, finger, word, False, False
+        self.g.authenticate(name)
+
+    def respond(self, word):
+        self.open, self.answered, self.empty = False, True, 0
+        self.g.respond(word)
+
+    def prompt(self, _g, text, kind):
+        if self.word is not None:
+            word, self.word = self.word, None
+            self.respond(word)
+        elif self.finger and not self.answered:
+            self.respond("")  # nothing typed means: look for a finger. See the profile updraft-finger-lock.
+            self.tell("finger")
+        elif self.answered:
+            self.open = True
+            self.tell("ask", text, int(kind) == 1)  # more than the password, such as a new one
+        else:
+            self.open, self.empty = True, 0
+            self.tell("ready")
+
+    def say(self, word):
+        if self.open:
+            self.finger = False
+            self.respond(word)
+        elif self.answered or not self.g.get_in_authentication():
+            self.begin(self.name, word=word)
+        else:
+            self.finger, self.word = False, word  # LightDM has not asked yet
+
+    def message(self, _g, text, kind):
+        self.tell("message", text, int(kind) == 1, self.finger)
+
+    def complete(self, _g):
+        if self.g.get_is_authenticated():
+            return self.tell("in")
+        if not self.answered:
+            self.empty += 1  # it said no without asking anything
+            if self.empty > 3:
+                raise RuntimeError("signing in does not work")
+        finger = self.finger
+        GLib.timeout_add(400 if self.answered else 1500, lambda n=self.name: self.name == n and not self.g.get_in_authentication() and self.begin(n) and False)
+        self.tell("no", finger)
+
+
+# ---------- the screen ----------
+def css(k):
+    p = lambda n: f"{max(1, round(n * k))}px"
+    return f"""
+* {{ font-family: Outfit; font-weight: 500; font-size: {p(15)}; color: #fff; text-shadow: none; -gtk-icon-shadow: none; box-shadow: none; }}
+button {{ background: rgba(10,21,80,.42); border: none; border-radius: {p(29)}; padding: 0; transition: background .12s; min-width: 0; min-height: 0; outline: none; }}
+button:hover {{ background: rgba(10,21,80,.68); }} button:active {{ background: rgba(255,255,255,.34); }}
+button:focus, entry:focus {{ box-shadow: 0 0 0 {p(3)} #fff; }}
+button:disabled {{ opacity: .5; }}
+.name {{ font-size: {p(28)}; font-weight: 600; }}
+.key, .key * {{ font-size: {p(25)}; }} .key {{ min-width: {p(68)}; min-height: {p(58)}; }}
+entry {{ background: #fff; color: #0c1030; caret-color: #0c1030; border: none; border-radius: {p(26)}; min-height: {p(52)}; padding: 0 {p(20)}; font-size: {p(18)}; }}
+entry selection {{ background: #2a4df5; color: #fff; }}
+entry image {{ color: #3b4468; }}
+.go {{ background: #fff; min-width: {p(52)}; min-height: {p(52)}; border-radius: {p(26)}; }} .go:hover {{ background: #dfe6ff; }} .go:focus {{ box-shadow: 0 0 0 {p(3)} #0a1550, 0 0 0 {p(6)} #fff; }}
+.link {{ min-height: {p(38)}; padding: 0 {p(16)}; border-radius: {p(19)}; }}
+.chip {{ padding: {p(6)} {p(18)} {p(6)} {p(6)}; }} .chip * {{ font-weight: 600; }}
+.foot {{ min-width: {p(52)}; min-height: {p(52)}; border-radius: {p(26)}; }} .foot.sure {{ background: #c8372d; padding: 0 {p(20)}; }}
+""".encode()
+
+
+ICON = {}
+
+
+def icon(cr, name, x, y, size, ink=(1, 1, 1)):
+    if name not in ICON:
+        ICON[name] = cairo.ImageSurface.create_from_png(str(ICONS / f"{name}.png"))
+    s = ICON[name]
+    cr.save()
+    cr.translate(x, y)
+    cr.scale(size / s.get_width(), size / s.get_height())
+    cr.set_source_rgb(*ink)
+    p = cairo.SurfacePattern(s)
+    p.set_filter(cairo.FILTER_GOOD)
+    cr.mask(p)
+    cr.restore()
+
+
+def words(cr, text, size, weight=500, width=0):
+    l = PangoCairo.create_layout(cr)
+    f = Pango.FontDescription("Outfit")
+    f.set_weight(Pango.Weight(weight))
+    f.set_absolute_size(size * Pango.SCALE)
+    l.set_font_description(f)
+    l.set_text(text, -1)
+    if width:
+        l.set_width(int(width * Pango.SCALE))
+        l.set_ellipsize(Pango.EllipsizeMode.END)
+    return l
+
+
+class Picture(Gtk.DrawingArea):
+    """A small drawing with a size of its own."""
+
+    def __init__(self, w, h, paint, name=""):
+        super().__init__()
+        self.set_size_request(round(w), round(h))
+        self.paint = paint
+        self.connect("draw", lambda a, cr: self.paint(cr, a.get_allocated_width(), a.get_allocated_height()) and False)
+        self.get_accessible().set_name(name)
+
+
+def face(person, size, ring=0):
+    def paint(cr, w, h):
+        r = min(w, h) / 2
+        cr.arc(w / 2, h / 2, r, 0, 2 * math.pi)
+        if ring:
+            cr.set_source_rgb(1, 1, 1)
+            cr.fill()
+            r -= ring
+            cr.arc(w / 2, h / 2, r, 0, 2 * math.pi)
+        if person.face:
+            cr.clip()
+            cr.translate(w / 2 - r, h / 2 - r)
+            cr.scale(2 * r / 256, 2 * r / 256)
+            cr.set_source_surface(person.face)
+            cr.get_source().set_filter(cairo.FILTER_GOOD)
+            cr.paint()
+        else:
+            cr.set_source_rgba(*person.colour)
+            cr.fill()
+            l = words(cr, person.name.strip()[:1].upper(), r * .92, 600)
+            box = l.get_pixel_extents()[0]
+            cr.set_source_rgb(1, 1, 1)
+            cr.move_to(w / 2 - box.x - box.width / 2, h / 2 - box.y - box.height / 2)
+            PangoCairo.show_layout(cr, l)
+    return Picture(size, size, paint)
+
+
+class SignIn:
+    def __init__(self, greeter, people, light, ready=lambda: None, done=lambda: None):
+        self.g, self.people, self.light, self.ready, self.done = greeter, people, light, ready, done
+        self.locked = greeter.get_lock_hint()
+        self.now, self.goal, self.t, self.leaving = sky.WALL, None, 0, False
+        self.cache, self.typed, self.shake, self.busy, self.note, self.sure, self.asks = {}, "", 0, False, "", None, None
+        self.usepw, self.board, self.tick = False, None, 0
+        self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, app_paintable=True, title="Sign in")
+        self.over = Gtk.Overlay()
+        self.back = Gtk.DrawingArea()
+        self.back.connect("draw", self.draw)
+        self.over.add(self.back)
+        self.over.connect("get-child-position", self.place)
+        self.win.add(self.over)
+        self.sheet = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(self.win.get_screen(), self.sheet, 900)
+        self.win.connect("key-press-event", self.key)
+        self.win.add_events(Gdk.EventMask.POINTER_MOTION_MASK)
+        self.win.connect("motion-notify-event", lambda _w, e: self.moved(e.x_root, e.y_root) and False)
+        self.win.get_screen().connect("monitors-changed", lambda *_: self.fit())
+        self.win.get_screen().connect("size-changed", lambda *_: self.fit())
+        Gdk.Keymap.get_for_display(self.win.get_display()).connect("state-changed", lambda *_: self.tell_state())
+        self.panel, self.main = None, 0
+        hint = greeter.get_select_user_hint()
+        last = small(Path(os.environ.get("HOME", "/nonexistent")) / "last-person", 200).decode("utf-8", "replace").strip()
+        names = [p.login for p in people]
+        self.who = next((people[names.index(n)] for n in (hint, last) if n in names), people[0] if people else None)
+        self.talk = Talk(greeter, self.heard)
+        self.fit()
+        self.win.show_all()
+        w = self.win.get_window()
+        w.set_cursor(Gdk.Cursor.new_from_name(self.win.get_display(), "default"))
+        w.focus(Gdk.CURRENT_TIME)
+        self.slide(self.sky_now(), 1.6)
+        GLib.timeout_add_seconds(1, self.second)
+        self.choose(self.who)
+
+    # ----- places -----
+    def fit(self):
+        d = self.win.get_display()
+        self.rects = [d.get_monitor(i).get_geometry() for i in range(d.get_n_monitors())]
+        first = next((i for i in range(d.get_n_monitors()) if d.get_monitor(i).is_primary()), 0)
+        self.main = min(self.main, len(self.rects) - 1) if self.panel else first
+        right, bottom = max(r.x + r.width for r in self.rects), max(r.y + r.height for r in self.rects)
+        self.win.set_size_request(right, bottom)
+        self.win.resize(right, bottom)
+        self.win.move(0, 0)
+        self.cache.clear()
+        self.build()
+
+    def moved(self, x, y):
+        """The sign-in goes to the screen the mouse is on."""
+        i = next((i for i, r in enumerate(self.rects) if r.x <= x < r.x + r.width and r.y <= y < r.y + r.height), self.main)
+        if i != self.main:
+            self.main = i
+            self.build()
+
+    def place(self, _o, child, box):
+        r = self.rects[self.main]
+        box.x, box.y, box.width, box.height = r.x, r.y, r.width, r.height
+        return True
+
+    # ----- the sky, the clock and the cards -----
+    def hour(self):
+        t = time.localtime()
+        return t.tm_hour + t.tm_min / 60
+
+    def sky_now(self):
+        return sky.at(self.hour())
+
+    def slide(self, to, seconds, then=None):
+        self.goal, self.was, self.t0, self.long, self.then = to, self.now, time.monotonic(), seconds, then
+        self.back.add_tick_callback(self.step, to)
+
+    def step(self, _w, _c, to):
+        if self.goal is not to:
+            return False
+        t = min(1, (time.monotonic() - self.t0) / self.long)
+        e = t * t * (3 - 2 * t)
+        self.now = sky.mix(self.was, to, e)
+        if self.leaving:
+            self.t = 1 - e
+        elif self.t < 1:
+            self.t = max(self.t, e)
+        self.cache.clear()
+        if t == 1:
+            self.goal = None
+        self.back.queue_draw()
+        if t == 1 and self.then:
+            GLib.idle_add(lambda f=self.then: f() and False)
+        return t < 1
+
+    def picture(self, w, h):
+        rough = self.goal is not None  # while it moves, half the size is enough
+        key = (w, h, rough)
+        if key not in self.cache:
+            k = min(1, 900 / w) if rough else 1
+            s = cairo.ImageSurface(cairo.FORMAT_RGB24, max(1, round(w * k)), max(1, round(h * k)))
+            sky.paint(cairo.Context(s), s.get_width(), s.get_height(), self.now)
+            self.cache[key] = s
+        return self.cache[key]
+
+    def draw(self, _a, cr):
+        for i, r in enumerate(self.rects):
+            s = self.picture(r.width, r.height)
+            cr.save()
+            cr.rectangle(r.x, r.y, r.width, r.height)
+            cr.clip()
+            cr.translate(r.x, r.y)
+            cr.save()
+            cr.scale(r.width / s.get_width(), r.height / s.get_height())
+            cr.set_source_surface(s)
+            cr.paint()
+            cr.restore()
+            if i == self.main and self.t > .02:
+                if self.t < 1:
+                    cr.push_group()
+                self.front(cr, r.width, r.height)
+                if self.t < 1:
+                    cr.pop_group_to_source()
+                    cr.paint_with_alpha(self.t)
+            cr.restore()
+        return False
+
+    def front(self, cr, w, h):
+        k, t, p = self.k, time.localtime(), self.who
+        h24 = p.h24 if p and p.h24 is not None else not time.strftime("%p")
+        x, y = round(min(64 * k, w * .05)), round(48 * k)
+        cr.set_source_rgb(1, 1, 1)
+        l = words(cr, time.strftime("%H:%M", t) if h24 else str((t.tm_hour + 11) % 12 + 1) + time.strftime(":%M", t), 150 * k, 600)
+        a = Pango.AttrList()
+        a.insert(Pango.attr_letter_spacing_new(int(-6 * k * Pango.SCALE)))
+        l.set_attributes(a)
+        box = l.get_pixel_extents()[0]
+        cr.move_to(x - box.x, y - box.y)
+        PangoCairo.show_layout(cr, l)
+        y += box.height + 26 * k
+        hello = sky.greeting(self.hour()) + (", " + p.name.split()[0] if p else "")
+        for text in (hello, time.strftime("%A, %B ", t) + str(t.tm_mday)):
+            l = words(cr, text, 20 * k, 500, w * .5)
+            cr.move_to(x, y)
+            PangoCairo.show_layout(cr, l)
+            y += 26 * k
+        cards, b = [], self.bat
+        soon = next((n for n in p.next if n[1] > time.time() - 300), None) if p else None
+        if soon and time.localtime(soon[1])[:3] in (t[:3], time.localtime(time.time() + 86400)[:3]):
+            at = time.localtime(soon[1])
+            when = time.strftime("%H:%M", at) if h24 else str((at.tm_hour + 11) % 12 + 1) + time.strftime(":%M", at)
+            cards.append(("bell", soon[0], ("Today at " if at.tm_yday == t.tm_yday else "Tomorrow at ") + when))
+        if b:
+            cards.append(("battery", f"{b[0]}%", b[2]))
+        for name, top, low in cards:
+            one, two = words(cr, top, 16 * k, 600, 240 * k), words(cr, low, 14 * k, 500, 240 * k)
+            wide = 52 * k + max(one.get_pixel_size()[0], two.get_pixel_size()[0]) + 20 * k
+            tall, cy, rad = 60 * k, h - 44 * k - 60 * k, 18 * k
+            cr.new_sub_path()
+            for i, (cx, yy) in enumerate(((x + wide - rad, cy + rad), (x + wide - rad, cy + tall - rad), (x + rad, cy + tall - rad), (x + rad, cy + rad))):
+                cr.arc(cx, yy, rad, (i - 1) * math.pi / 2, i * math.pi / 2)
+            cr.close_path()
+            cr.set_source_rgba(*NIGHTBLUE, .42)
+            cr.fill()
+            icon(cr, name, x + 14 * k, cy + 17 * k, 26 * k)
+            if name == "battery":
+                cr.rectangle(x + (14 + 3.7) * k, cy + (17 + 9.8) * k, 14.6 * k * b[0] / 100, 6.4 * k)
+                cr.fill()
+            for l, dy in ((one, 11), (two, 31)):
+                cr.set_source_rgb(1, 1, 1)
+                cr.move_to(x + 52 * k, cy + dy * k)
+                PangoCairo.show_layout(cr, l)
+            x += wide + 10 * k
+
+    def second(self):
+        now = time.strftime("%H:%M")
+        if now != getattr(self, "minute", None):
+            self.minute = now
+            self.bat = battery()
+            if not self.goal and not self.leaving:
+                self.now = self.sky_now()
+                self.cache.clear()
+            self.back.queue_draw()
+        return not self.leaving
+
+    # ----- the part that asks -----
+    def build(self):
+        r = self.rects[self.main]
+        self.k = max(.7, min(3, r.height / 860, r.width / 1100))
+        self.bat = battery()
+        self.sheet.load_from_data(css(self.k))
+        if self.panel:
+            self.over.remove(self.panel)
+        k = self.k
+        self.panel = Gtk.Overlay()
+        self.panel.add(Gtk.EventBox(visible_window=False))
+        self.col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(12 * k), halign=Gtk.Align.END, valign=Gtk.Align.CENTER, margin_end=round(min(90 * k, r.width * .06)))
+        self.col.set_size_request(round(290 * k), -1)
+        self.panel.add_overlay(self.col)
+        foot = Gtk.Box(spacing=round(10 * k), halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=round(min(64 * k, r.width * .05)), margin_bottom=round(44 * k))
+        self.foot = {}
+        L = self.light
+        tools = [("keyboard", "Keyboard on the screen", lambda: self.keys())] if self.touch() else []
+        tools += [(n, t, f) for n, t, f, can in (("sleep", "Sleep", L.suspend, L.get_can_suspend), ("restart", "Restart", L.restart, L.get_can_restart), ("off", "Shut down", L.shutdown, L.get_can_shutdown)) if can()]
+        for name, title, f in tools:
+            b = self.button("", "foot", lambda _b, n=name, f=f: self.foot_pressed(n, f), title, name, 24)
+            b.set_tooltip_text(title)
+            self.foot[name] = (b, title)
+            foot.add(b)
+        self.panel.add_overlay(foot)
+        self.over.add_overlay(self.panel)
+        self.fill()
+        self.panel.show_all()
+
+    def button(self, text, kind, does, name="", pic="", size=27, ink=(1, 1, 1)):
+        b = Gtk.Button(label=text) if text else Gtk.Button()
+        if pic:
+            s = round(size * self.k)
+            b.add(Picture(s, s, lambda cr, w, h: icon(cr, pic, (w - s) / 2, (h - s) / 2, s, ink)))
+        b.get_style_context().add_class(kind)
+        if name:
+            b.get_accessible().set_name(name)
+        b.connect("clicked", does)
+        return b
+
+    def fill(self):
+        """Face, name, and either the numbers or the password."""
+        k, p = self.k, self.who
+        for c in self.col.get_children():
+            self.col.remove(c)
+        add = lambda w, **m: (w.set_halign(Gtk.Align.CENTER), [w.set_property(a, v) for a, v in m.items()], self.col.add(w))
+        if p:
+            add(face(p, 100 * k, 4 * k))
+            n = Gtk.Label(label=p.name, ellipsize=Pango.EllipsizeMode.END, max_width_chars=16)
+            n.get_style_context().add_class("name")
+            add(n)
+        self.says = Gtk.Label(label=self.note, wrap=True, max_width_chars=30, justify=Gtk.Justification.CENTER)
+        self.says.get_accessible().set_role(3)  # an alert, so a screen reader reads it out
+        self.box = None
+        if p and p.pin and not self.usepw and not self.asks:
+            self.dots = Picture(260 * k, 22 * k, self.draw_dots, "PIN")
+            add(self.dots, margin_top=round(4 * k))
+            add(self.says)
+            grid = Gtk.Grid(row_spacing=round(10 * k), column_spacing=round(14 * k))
+            for i in range(9):
+                grid.attach(self.button(str(i + 1), "key", lambda _b, d=str(i + 1): self.digit(d)), i % 3, i // 3, 1, 1)
+            if self.can_finger():
+                grid.attach(self.button("", "key", lambda _b: self.choose(p, again=True), "Use your fingerprint", "finger"), 0, 3, 1, 1)
+            grid.attach(self.button("0", "key", lambda _b: self.digit("0")), 1, 3, 1, 1)
+            grid.attach(self.button("", "key", lambda _b: self.digit(""), "Delete", "back"), 2, 3, 1, 1)
+            add(grid)
+            add(self.button("Use my password", "link", lambda _b: self.swap(True)))
+        else:
+            row = Gtk.Box(spacing=round(8 * k))
+            self.box = Gtk.Entry(visibility=bool(self.asks and not self.asks[1]) or not p, width_chars=1, input_purpose=Gtk.InputPurpose.PASSWORD if p else Gtk.InputPurpose.FREE_FORM)
+            self.box.set_size_request(round(232 * k), -1)
+            self.box.get_accessible().set_name(self.asks[0] if self.asks else "Password" if p else "Your user name")
+            self.box.connect("activate", lambda _e: self.send())
+            self.box.connect("changed", lambda e: self.note and e.get_text() and self.say(""))
+            row.add(self.box)
+            row.add(self.button("", "go", lambda _b: self.send(), "Sign in", "arrow", 24, NIGHTBLUE))
+            add(row, margin_top=round(8 * k))
+            add(self.says)
+            links = Gtk.Box(spacing=round(8 * k))
+            if p and p.pin and not self.asks:
+                links.add(self.button("Use my PIN", "link", lambda _b: self.swap(False)))
+            if self.can_finger() and not self.asks:
+                links.add(self.button("Fingerprint", "link", lambda _b: self.choose(p, again=True)))
+            add(links)
+        others = [q for q in self.people if q is not p]
+        if others:
+            lines = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(8 * k))
+            for i, q in enumerate(others[:6]):
+                if i % 2 == 0:
+                    line = Gtk.Box(spacing=round(10 * k), halign=Gtk.Align.CENTER)
+                    lines.add(line)
+                b = Gtk.Button()
+                b.get_style_context().add_class("chip")
+                b.get_accessible().set_name(q.name)
+                inner = Gtk.Box(spacing=round(9 * k))
+                inner.add(face(q, 38 * k))
+                inner.add(Gtk.Label(label=q.name.split()[0], ellipsize=Pango.EllipsizeMode.END, max_width_chars=9))
+                b.add(inner)
+                b.connect("clicked", lambda _b, q=q: self.choose(q))
+                line.add(b)
+            add(lines, margin_top=round(10 * k))
+        self.col.show_all()
+        self.col.set_sensitive(not self.busy)
+        self.tell_state()
+        GLib.idle_add(lambda: (self.box or self.win).grab_focus() and False if self.box else self.win.set_focus(None) and False)
+
+    def draw_dots(self, cr, w, h):
+        n, k, r = self.who.pin, self.k, 6.5 * self.k
+        gap = 29 * k
+        x = w / 2 - (n - 1) * gap / 2 + self.shake
+        for i in range(n):
+            cr.new_sub_path()
+            cr.arc(x + i * gap, h / 2, r, 0, 2 * math.pi)
+            cr.set_source_rgb(1, 1, 1)
+            cr.set_line_width(2 * k)
+            cr.stroke_preserve()
+            cr.fill() if i < len(self.typed) else cr.new_path()
+
+    def wobble(self):
+        self.t_bad = time.monotonic()
+
+        def go():
+            t = (time.monotonic() - self.t_bad) / .4
+            self.shake = 0 if t >= 1 else math.sin(t * 4 * math.pi) * 10 * self.k * (1 - t)
+            if self.box is None:
+                self.dots.queue_draw()
+            elif t < 1:
+                self.box.get_parent().set_margin_start(max(0, round(10 * self.k + self.shake)))
+                self.box.get_parent().set_margin_end(max(0, round(10 * self.k - self.shake)))
+            else:
+                self.box.get_parent().set_margin_start(0)
+                self.box.get_parent().set_margin_end(0)
+            return t < 1
+        GLib.timeout_add(16, go)
+
+    def tell_state(self):
+        caps = Gdk.Keymap.get_for_display(self.win.get_display()).get_caps_lock_state()
+        what = self.asks[0].strip(" :") if self.asks else "Type your password" if self.box and self.who else "Type your user name" if self.box else "Type your PIN"
+        text = self.note or ("Caps Lock is on" if self.box and caps else what + (", or use your finger" if self.talk.finger and self.who else ""))
+        self.says.set_text(text)
+
+    def say(self, text):
+        self.note = text
+        self.tell_state()
+
+    # ----- doing -----
+    def can_finger(self):
+        return bool(self.who and self.who.finger and finger_opens())
+
+    def choose(self, p, again=False):
+        if self.busy or self.leaving:
+            return
+        if p is not self.who:
+            self.usepw = False
+        self.who, self.typed, self.note, self.asks, self.sure = p, "", "", None, None
+        if p:
+            p.refresh()
+            self.talk.begin(p.login, finger=self.can_finger())
+        self.fill()
+        self.back.queue_draw()
+
+    def swap(self, usepw):
+        self.usepw, self.typed, self.note = usepw, "", ""
+        self.fill()
+
+    def digit(self, d):
+        if self.busy:
+            return
+        self.say("")
+        self.typed = self.typed + d if d else self.typed[:-1]
+        self.dots.queue_draw()
+        self.dots.get_accessible().set_name(f"PIN, {len(self.typed)} of {self.who.pin} numbers")
+        if len(self.typed) == self.who.pin:
+            self.hand(self.typed)
+
+    def send(self):
+        text = self.box.get_text()
+        if self.busy or not text:
+            return
+        if not self.who:  # nobody is on the list, so the name is asked for
+            self.who = Person(-1, text.strip(), "")
+            self.talk.begin(self.who.login)
+            return self.fill()
+        self.hand(text)
+
+    def hand(self, word):
+        self.busy, self.note = True, ""
+        self.col.set_sensitive(False)
+        self.talk.say(word)
+
+    def heard(self, what, *a):
+        if what == "ready":
+            self.ready()
+        elif what == "finger":
+            self.ready()
+            self.tell_state()
+        elif what == "message":
+            text, bad, finger = a
+            self.say(("That finger was not recognised. Try again." if bad else "") if finger else text)
+        elif what == "ask":
+            self.asks, self.busy = a, False
+            self.fill()
+        elif what == "no":
+            finger, pin = a[0], self.box is None
+            self.busy, self.typed, had = False, "", self.asks
+            self.asks = None
+            if finger:
+                return self.tell_state()
+            self.who.refresh() if self.who.uid >= 0 else None
+            self.note = "Too many wrong PINs. Use your password." if pin and self.who.off else "That PIN is not right. Try again." if pin else "That did not work. Try again." if had else "That password is not right. Try again."
+            self.who = self.who if self.who.uid >= 0 else None
+            self.fill()
+            self.wobble()
+        elif what == "in":
+            self.enter()
+
+    def enter(self):
+        self.leaving, self.busy = True, True
+        if self.who.uid >= 0:
+            try:
+                Path(os.environ["HOME"], "last-person").write_text(self.who.login)
+            except (OSError, KeyError):
+                pass
+        self.panel.hide()
+        self.keys(False)
+        self.slide(sky.WALL, .12 if self.locked else .4, self.start)
+
+    def start(self):
+        self.done()
+        try:
+            self.g.start_session_sync(None)
+        except GLib.Error as e:
+            print("The desktop did not start:", e.message, file=sys.stderr)
+            self.leaving = self.busy = False
+            self.panel.show()
+            GLib.timeout_add_seconds(1, self.second)
+            self.slide(self.sky_now(), .4)
+            self.choose(self.who)
+            self.say("The desktop did not start. Try again.")
+
+    def foot_pressed(self, name, does):
+        """Shutting down while somebody is still signed in needs a second press."""
+        if name in ("restart", "off") and self.sure != name and any(self.signed_in()):
+            for n, (b, title) in self.foot.items():
+                if n == name:
+                    b.remove(b.get_child())
+                    b.set_label("Lose open work and " + title.lower() + "?")
+                    b.get_style_context().add_class("sure")
+            self.sure = name
+            return GLib.timeout_add_seconds(5, lambda: self.sure == name and (setattr(self, "sure", None), self.build()) and False)
+        try:
+            does()
+        except GLib.Error as e:
+            self.say(e.message)
+
+    def signed_in(self):
+        return [p.login for p in self.people if getattr(p, "inside", lambda: False)()]
+
+    def touch(self):
+        s = self.win.get_display().get_default_seat()
+        return bool(s.get_capabilities() & Gdk.SeatCapabilities.TOUCH) and bool(shutil.which("onboard"))
+
+    def keys(self, on=None):
+        """The keyboard on the screen, at the bottom of this one."""
+        if self.board:
+            self.board[0].terminate()
+            self.over.remove(self.board[1])
+            self.board = None
+            return
+        if on is False:
+            return
+        p = subprocess.Popen(["onboard", "--xid"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        r = self.rects[self.main]
+        shell = Gtk.Overlay()
+        shell.add(Gtk.EventBox(visible_window=False))
+        socket = Gtk.Socket(valign=Gtk.Align.END, halign=Gtk.Align.CENTER)
+        socket.set_size_request(min(r.width - 24, round(900 * self.k)), round(r.height * .34))
+        shell.add_overlay(socket)
+        shell.set_overlay_pass_through(socket, False)
+        self.over.add_overlay(shell)
+        self.over.set_overlay_pass_through(shell, True)
+        shell.show_all()
+        self.board = (p, shell)
+        if self.box is None and self.who:
+            self.swap(True)
+        GLib.io_add_watch(p.stdout, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, lambda f, _c: (lambda x: x.isdigit() and self.board and socket.add_id(int(x)))(f.readline().strip()) and False)
+
+    def key(self, _w, e):
+        if self.busy:
+            return True
+        c = chr(Gdk.keyval_to_unicode(e.keyval) or 0)
+        if e.keyval == Gdk.KEY_Escape:
+            self.choose(self.who)
+            return True
+        if self.box is None and self.who and not e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+            if c.isdigit() and c.isascii():
+                self.digit(c)
+                return True
+            if e.keyval == Gdk.KEY_BackSpace:
+                self.digit("")
+                return True
+            if c.isprintable() and c != " " and c != "\0":  # letters are a password, so go there with what was typed
+                had = self.typed + c
+                self.swap(True)
+                GLib.idle_add(lambda: (self.box.grab_focus(), self.box.set_text(had), self.box.set_position(-1)) and False)
+                return True
+        return False
+
+
+# ---------- started by LightDM ----------
+def main(note):
+    gi.require_version("LightDM", "1")
+    from gi.repository import LightDM
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    gone = lambda: Path(note).unlink(missing_ok=True) if note else None
+
+    def bad(kind, value, trace):
+        """Anything unexpected ends it, with its note left behind, so that the plain sign-in screen comes instead."""
+        sys.__excepthook__(kind, value, trace)
+        sys.stderr.flush()
+        os._exit(3)
+    sys.excepthook = bad
+
+    def end():
+        gone()
+        os._exit(0)
+    GLib.unix_signal_add(GLib.PRIORITY_HIGH, signal.SIGTERM, end)
+    g = LightDM.Greeter()
+    g.set_resettable(False)
+    g.connect("autologin-timer-expired", lambda g: g.authenticate_autologin())
+    if not g.connect_to_daemon_sync():
+        raise RuntimeError("LightDM does not answer")
+    l = LightDM.UserList.get_instance()
+    people = []
+    for u in l.get_users():
+        p = Person(u.get_uid(), u.get_name(), u.get_real_name())
+        p.inside = u.get_logged_in
+        people.append(p)
+    people.sort(key=lambda p: p.uid)
+
+    def alive():
+        """As long as this runs, the screen answers. Without it for a minute, the program ends and the plain one comes."""
+        faulthandler.dump_traceback_later(60, exit=True)
+        return True
+
+    def ready():
+        if not hasattr(ready, "done"):
+            ready.done = True
+            alive()
+            GLib.timeout_add_seconds(10, alive)
+    # A screen nobody looks at goes dark: after a minute when it was locked, after ten when the computer has just started.
+    dark = "60" if g.get_lock_hint() else "600"
+    subprocess.run(["xset", "s", dark, dark, "dpms", dark, dark, dark], stderr=subprocess.DEVNULL)
+    SignIn(g, people, LightDM, ready)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    main(sys.argv[1] if len(sys.argv) > 1 else "")

@@ -1,0 +1,148 @@
+#!/usr/bin/python3 -I
+"""The PIN of the sign-in screen. It opens the sign-in screen and nothing else: installing software and changing settings still ask for the password.
+  pin set | drop           from Settings, through pkexec, which asks for the password first. The new PIN comes in on standard input.
+  pin check | empty | ok   from the sign-in itself (PAM): is this the PIN, was nothing typed, and somebody got in
+  pin people               at every start: what the sign-in screen may know about each person
+After five wrong PINs only the password works, until it has been used once."""
+import fcntl, hashlib, hmac, json, os, pwd, re, secrets, shutil, subprocess, sys
+from pathlib import Path
+
+LIB = Path("/var/lib/updraft")
+SECRET, PEOPLE = LIB / "pin", LIB / "people"
+TRIES = 5
+code = lambda pin, salt: hashlib.scrypt(pin.encode(), salt=bytes.fromhex(salt), n=1 << 15, r=8, p=1, maxmem=1 << 26).hex()
+
+
+def stop(text):
+    print(json.dumps({"error": text}))
+    sys.exit(1)
+
+
+def put(path, data, mode):
+    new = path.with_name(path.name + ".new")
+    fd = os.open(new, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, mode)
+    with os.fdopen(fd, "w") as f:
+        os.fchmod(fd, mode)
+        json.dump(data, f)
+        f.flush()
+        os.fsync(fd)
+    os.replace(new, path)
+
+
+def read(path):
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def folders():
+    for d, mode in ((LIB, 0o755), (SECRET, 0o700), (PEOPLE, 0o755)):
+        d.mkdir(parents=True, exist_ok=True)
+        os.chmod(d, mode)
+
+
+def tell(p):
+    """What anybody may see: how many digits to draw, whether the PIN counts right now, and whether there is a finger."""
+    mine = read(SECRET / f"{p.pw_uid}.json") or {}
+    prints = Path("/var/lib/fprint") / p.pw_name
+    put(PEOPLE / f"{p.pw_uid}.json", {"pin": mine.get("n", 0), "off": mine.get("tries", 0) >= TRIES, "finger": prints.is_dir() and any(f.is_file() for f in prints.rglob("*"))}, 0o644)
+
+
+def everyone():
+    return [p for p in pwd.getpwall() if 1000 <= p.pw_uid < 60000 and not p.pw_shell.endswith(("nologin", "false"))]
+
+
+def people():
+    folders()
+    for p in everyone():
+        own = PEOPLE / str(p.pw_uid)  # their picture and their next appointment: each person writes that alone
+        if not own.is_dir() or own.is_symlink():
+            own.unlink(missing_ok=True)
+            own.mkdir(mode=0o755)
+        os.chown(own, p.pw_uid, p.pw_gid, follow_symlinks=False)
+        tell(p)
+    there = {str(p.pw_uid) for p in everyone()}
+    for f in [*PEOPLE.iterdir(), *SECRET.iterdir()]:
+        if f.name.split(".")[0] not in there:
+            shutil.rmtree(f) if f.is_dir() and not f.is_symlink() else f.unlink()
+
+
+def profiles(on):
+    r = subprocess.run(["pam-auth-update", "--enable" if on else "--disable", "updraft-pin", "updraft-pin-ok"], capture_output=True, text=True, env={"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND": "noninteractive"})
+    return r.returncode == 0 and ("updraft/pin check" in Path("/etc/pam.d/common-auth").read_text()) == on
+
+
+def from_settings(op):
+    uid = os.environ.get("PKEXEC_UID", "")
+    if os.geteuid() or not uid.isdigit():
+        stop("This is started by Settings, not by hand.")
+    p = pwd.getpwuid(int(uid))
+    people()
+    mine = SECRET / f"{uid}.json"
+    if op == "set":
+        new = sys.stdin.read(64).strip()
+        if not re.fullmatch(r"\d{4,8}", new):
+            stop("Use 4 to 8 digits.")
+        if len(set(new)) == 1 or new in "0123456789012345" or new in "9876543210987654":
+            stop("That one is too easy to guess. Choose another.")
+        salt = secrets.token_hex(16)
+        put(mine, {"n": len(new), "salt": salt, "hash": code(new, salt), "tries": 0}, 0o600)
+        if not profiles(True):
+            mine.unlink()
+            tell(p)
+            stop("The sign-in settings of this computer were changed by hand, so they were left alone.")
+    else:
+        mine.unlink(missing_ok=True)
+        if not any(SECRET.glob("*.json")):
+            profiles(False)
+    tell(p)
+    print(json.dumps({"done": True}))
+
+
+def typed():
+    return sys.stdin.buffer.read(512).split(b"\0")[0].decode("utf-8", "replace")
+
+
+def signing_in(op):
+    if os.environ.get("PAM_SERVICE") != "lightdm":
+        return False
+    try:
+        p = pwd.getpwnam(os.environ.get("PAM_USER", ""))
+    except KeyError:
+        return False
+    if op == "empty":
+        return typed() == ""
+    mine = SECRET / f"{p.pw_uid}.json"
+    with open(SECRET / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)  # two tries at the same moment count as two
+        d = read(mine)
+        if not d:
+            return False
+        if op == "ok":
+            if d["tries"]:
+                put(mine, {**d, "tries": 0}, 0o600)
+                tell(p)
+            return True
+        word = typed()
+        if not re.fullmatch(r"\d{4,8}", word) or d["tries"] >= TRIES:
+            return False
+        put(mine, {**d, "tries": d["tries"] + 1}, 0o600)  # written down first, so pulling the plug does not give a try back
+        good = hmac.compare_digest(code(word, d["salt"]), d["hash"])
+        if good:
+            put(mine, {**d, "tries": 0}, 0o600)
+        elif d["tries"] + 1 >= TRIES:
+            tell(p)
+        return good
+
+
+if __name__ == "__main__":
+    op = sys.argv[1] if len(sys.argv) == 2 else ""
+    if op in ("set", "drop"):
+        from_settings(op)
+    elif op in ("check", "empty", "ok"):
+        sys.exit(0 if signing_in(op) else 1)
+    elif op == "people" and not os.geteuid():
+        people()
+    else:
+        sys.exit("Unknown action.")

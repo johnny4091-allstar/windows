@@ -69,6 +69,7 @@ def lid(what):
 def finger(where, on):
     """Both profiles come with Upario. The password keeps working next to them."""
     p = run("pam-auth-update", "--enable" if on else "--disable", "updraft-finger-" + where)
+    run("/usr/lib/updraft/pin", "people")  # the sign-in screen has to know who has a finger saved
     if p.returncode:
         print(p.stderr, file=sys.stderr)
         sys.exit("The sign-in settings of this computer were changed by hand, so they were left alone.")

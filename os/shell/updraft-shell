@@ -563,13 +563,13 @@ MAIN = {
 }
 ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
-    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "first", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
+    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "first", "activity", "save_picture", "sign", "pin", "me", "face", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in ("parts", "choose", "sound", "printers", "printer_add", "printer_drop", "printer_test", "forget_fingers")})
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(protect, n)) for n in ("guard", "vpn_file", "vpn_type", "vpn_code", "vpn_drop")})
 ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,
              finger=lambda s, on: hardware.Enrol.start(lambda **e: GLib.idle_add(lambda: s.tell(**e) and False)) if on else hardware.Enrol.stop(), finger_use=lambda s, where, on: hardware.finger_use(where, on))
 ASYNC.update(share=lambda s, op, *a: s.near.ask(op, *a), own_wifi=lambda s, on: near.own_wifi(on), own_wifi_can=lambda s: bool(near.card()))
-ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),
+ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper(path="/usr/lib/updraft/check"),
              password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
 
 if __name__ == "__main__":
