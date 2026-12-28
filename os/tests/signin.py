@@ -244,8 +244,8 @@ class L:
     get_can_suspend = get_can_restart = get_can_shutdown = staticmethod(lambda: True)
     suspend, restart, shutdown = (staticmethod(lambda n=n: log("pressed", n)) for n in ("sleep", "restart", "off"))
 p = m.Person(os.getuid(), "ana", "Ana Lima"); p.refresh = lambda: None; p.pin, p.finger = int(sys.argv[2]), False
-if "touch" in sys.argv:
-    m.SignIn.touch = lambda s: True
+if "touch" not in sys.argv:
+    m.shutil.which = lambda n: None  # a computer without the keyboard on the screen
 if "again" in sys.argv:
     m.GLib.timeout_add(1500, lambda: w.build() and False)
 w = m.SignIn(G(), [p], L)
