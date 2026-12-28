@@ -16,6 +16,9 @@ done
 { echo "$boot" > "$notes/$$"; } 2>/dev/null && [ -s "$notes/$$" ] || plain
 /usr/lib/updraft/signin "$notes/$$" &
 child=$!
-trap 'kill "$child" 2>/dev/null; wait "$child"; exit 0' TERM INT HUP
+trap 'rm -f "$notes/$$"; kill "$child" 2>/dev/null; wait "$child"; exit 0' TERM INT HUP
 wait "$child" && exit 0
+# When the graphics have ended there is nothing to show, and it was no fault of ours either.
+timeout 5 xset q >/dev/null 2>&1
+[ $? = 1 ] && { rm -f "$notes/$$"; exit 0; }
 plain

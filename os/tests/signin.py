@@ -296,7 +296,9 @@ for real, fake in (("/usr/sbin/lightdm-gtk-greeter", box / "plain"), ("/usr/lib/
     text = text.replace(real, str(fake))
 (box / "greeter").write_text(text)
 (box / "plain").write_text("#!/bin/sh\necho plain\n")
-for f in ("greeter", "plain"):
+(box / "bin").mkdir()
+(box / "bin/xset").write_text(f"#!/bin/sh\n[ ! -e {box}/dark ]\n")  # answers like xset does, with or without a screen
+for f in ("greeter", "plain", "bin/xset"):
     (box / f).chmod(0o755)
 
 
@@ -307,7 +309,7 @@ def start(ours, typelib=True, fresh=True, home=box / "home"):
     if fresh:
         shutil.rmtree(box / "home", ignore_errors=True)
         (box / "home").mkdir()
-    return subprocess.run([str(box / "greeter")], capture_output=True, text=True, timeout=20, env={"PATH": "/usr/bin:/bin", "HOME": str(home)}).stdout.split()
+    return subprocess.run([str(box / "greeter")], capture_output=True, text=True, timeout=20, env={"PATH": f"{box}/bin:/usr/bin:/bin", "HOME": str(home)}).stdout.split()
 
 
 same("ours, when all is well", start('echo ours; rm "$1"'), ["ours"])
@@ -320,13 +322,21 @@ note.write_text("another start\n")
 same("after a restart it gets another chance", start('echo ours; rm "$1"', fresh=False), ["ours"])
 same("it is killed", start("echo ours; kill -SEGV $$"), ["ours", "plain"])
 same("no place for its note", start("echo ours", home="/proc/nowhere"), ["plain"])
+(box / "dark").write_text("")
+same("the graphics ended: that is no fault", (start("echo ours; exit 1"), list((box / "home/upario-sign-in").iterdir())), (["ours"], []))
+(box / "dark").unlink()
 start("true")
 (box / "ours").write_text('#!/bin/sh\ntrap \'rm "$1"; exit 0\' TERM\necho ours\nwhile :; do sleep .05; done\n')
 shutil.rmtree(box / "home/upario-sign-in")
-j = subprocess.Popen([str(box / "greeter")], stdout=subprocess.PIPE, text=True, env={"PATH": "/usr/bin:/bin", "HOME": str(box / "home")})
+j = subprocess.Popen([str(box / "greeter")], stdout=subprocess.PIPE, text=True, env={"PATH": f"{box}/bin:/usr/bin:/bin", "HOME": str(box / "home")})
 j.stdout.readline()
 j.terminate()
 same("LightDM ends it: no plain one, and no note left", (j.communicate(timeout=10)[0], j.returncode, list((box / "home/upario-sign-in").iterdir())), ("", 0, []))
+(box / "ours").write_text("#!/bin/sh\ntrap 'exit 1' TERM\necho ours\nwhile :; do sleep .05; done\n")
+j = subprocess.Popen([str(box / "greeter")], stdout=subprocess.PIPE, text=True, env={"PATH": f"{box}/bin:/usr/bin:/bin", "HOME": str(box / "home")})
+j.stdout.readline()
+j.terminate()
+same("even when ours could not take its note away", (j.communicate(timeout=10)[0], list((box / "home/upario-sign-in").iterdir())), ("", []))
 
 shutil.rmtree(T)
 print(f"{done} checks, {len(bad)} wrong" if bad else f"All {done} checks passed")
