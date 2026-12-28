@@ -1,0 +1,162 @@
+#!/usr/bin/python3 -I
+"""Opens the disks of Windows for Move in. They are opened for reading only, so nothing on them can change, and only the person who asked can
+look inside. The copying itself is done by `mover`, which has no special rights.
+  windisk find          every disk with the folders of a person on it, and the ones locked by BitLocker
+  windisk unlock NAME   a locked one, with its recovery key on standard input
+  windisk close         puts them away again"""
+import json, os, pwd, re, shutil, subprocess, sys
+from pathlib import Path
+
+BASE = Path("/run/updraft/windows")
+KNOWN = ("Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos")
+NOBODY = {"all users", "default", "default user", "defaultuser0", "public", "wdagutilityaccount"}
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LANG": "C.UTF-8"}
+run = lambda *a, **k: subprocess.run(a, capture_output=True, text=True, env=ENV, **k)
+
+
+def stop(text):
+    print(json.dumps({"error": text}))
+    sys.exit(1)
+
+
+def disks():
+    out = json.loads(run("lsblk", "-J", "-b", "--properties-by", "blkid,udev", "-o", "NAME,PATH,TYPE,FSTYPE,SIZE,LABEL,MODEL,TRAN,HOTPLUG,MOUNTPOINTS").stdout or "{}")
+
+    def walk(l, top=None):
+        for d in l:
+            t = top or d
+            yield d, t
+            yield from walk(d.get("children") or [], t)
+    return walk(out.get("blockdevices") or [])
+
+
+def folders(d):
+    try:
+        return {e.name: e for e in os.scandir(d) if e.is_dir(follow_symlinks=False)}
+    except OSError:
+        return {}
+
+
+def people(root):
+    """The persons with folders here. A disk somebody copied their folders to by hand counts as one person."""
+    top = folders(root)
+    users = next((e for n, e in top.items() if n.lower() == "users"), None)
+    out = []
+    for n, e in sorted(folders(users.path).items() if users else [], key=lambda x: x[0].lower()):
+        if n.lower() not in NOBODY and set(folders(e.path)) & set(KNOWN):
+            out.append({"name": n, "path": e.path})
+    if not users and len(set(top) & set(KNOWN)) >= 2:
+        out.append({"name": "", "path": str(root)})
+    return out
+
+
+def shown(place, uid):
+    """A folder only this person can open."""
+    BASE.parent.mkdir(mode=0o755, exist_ok=True)
+    BASE.mkdir(mode=0o711, exist_ok=True)
+    mine = BASE / uid
+    mine.mkdir(mode=0o500, exist_ok=True)
+    os.chown(mine, int(uid), -1)
+    d = mine / place
+    d.mkdir(exist_ok=True)
+    return d
+
+
+def mount(dev, kind, place, uid):
+    d = shown(place, uid)
+    if os.path.ismount(d):
+        return d
+    who = f"ro,nosuid,nodev,noexec,uid={uid},gid={pwd.getpwuid(int(uid)).pw_gid}"
+    # The driver in the kernel can read files that OneDrive has marked, which the older one cannot.
+    ways = [("mount", "-t", "ntfs3", "-o", who + ",umask=0077,iocharset=utf8", dev, d), ("ntfs-3g", "-o", who + ",umask=0077,streams_interface=none", dev, d)] if kind == "ntfs" else [("mount", "-t", kind, "-o", who + ",umask=0077", dev, d)]
+    for w in ways:
+        try:
+            if run(*map(str, w), timeout=60).returncode == 0:
+                return d
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+    d.rmdir()
+    return None
+
+
+def look(d, top, uid):
+    """One disk as Move in shows it, or None."""
+    kind, name, size = d.get("fstype") or "", d["name"], int(d.get("size") or 0)
+    away = bool(top.get("hotplug")) or top.get("tran") == "usb"
+    if not re.fullmatch(r"[A-Za-z0-9_-]{2,60}", name) or size < 1 << 26:
+        return None
+    one = {"id": name, "own": not away, "name": (top.get("model") or d.get("label") or "").strip(), "size": size, "locked": False}
+    if kind == "BitLocker":
+        # When it is open already, its inside comes along as a child of this one.
+        return None if d.get("children") else {**one, "locked": True, "people": []}
+    if kind != "ntfs" and not (away and kind in ("exfat", "vfat")):
+        return None
+    there = next((m for m in d.get("mountpoints") or [] if m), None)
+    where = there if there and not there.startswith(str(BASE)) else mount(d["path"], kind, name, uid)
+    found = people(where) if where else []
+    if not found:
+        if where and where != there:
+            run("umount", str(where))
+            Path(where).rmdir()
+        return None
+    return {**one, "people": found}
+
+
+def find(uid, only=None):
+    return [x for x in (look(d, t, uid) for d, t in disks() if only in (None, d["name"])) if x]
+
+
+def unlock(name):
+    if not shutil.which("cryptsetup", path=ENV["PATH"]):
+        stop("The part that opens locked disks is still on its way. Connect to the internet and try again in a few minutes.")
+    d = next((d for d, _ in disks() if d["name"] == name and d.get("fstype") == "BitLocker"), None)
+    digits = re.sub(r"\D", "", sys.stdin.read(400))
+    if not d:
+        stop("That disk is gone. Plug it in again.")
+    if len(digits) != 48:
+        stop(f"A recovery key has 48 numbers. This one has {len(digits)}.")
+    parts = [digits[i:i + 6] for i in range(0, 48, 6)]
+    wrong = [i + 1 for i, p in enumerate(parts) if int(p) % 11 or int(p) >= 720896]  # every group of a real key fits this
+    if wrong:
+        stop(f"There is a typing mistake in group {wrong[0]}: {parts[wrong[0] - 1]}.")
+    way = ("cryptsetup", "open", "--type", "bitlk", "--readonly", "--key-file", "-")
+    if run(*way, "--test-passphrase", d["path"], input="-".join(parts), timeout=120).returncode:
+        stop("That key belongs to another disk. Compare the key ID in your Microsoft account with the one Windows shows.")
+    inside = "windows-" + re.sub(r"\W", "", name)
+    p = run(*way, d["path"], inside, input="-".join(parts), timeout=120)
+    if p.returncode:
+        print(p.stderr, file=sys.stderr)
+        stop("This kind of lock cannot be opened here. In Windows, switch BitLocker off first.")
+    run("udevadm", "settle", "--timeout=10")
+    return inside
+
+
+def close(uid):
+    for m in sorted((l.split()[1] for l in Path("/proc/self/mounts").read_text().splitlines() if l.split()[1].startswith(f"{BASE}/{uid}/")), reverse=True):
+        run("umount", m)
+    for d in (BASE / uid).glob("*"):
+        if not os.path.ismount(d):
+            d.rmdir()
+    for m in Path("/dev/mapper").glob("windows-*"):
+        run("cryptsetup", "close", m.name)  # it stays when somebody else still reads from it
+
+
+def main(a):
+    uid = os.environ.get("PKEXEC_UID", "")
+    if os.geteuid() or not uid.isdigit():
+        stop("Move in starts this, not a person.")
+    only = None
+    if a == ["find"]:
+        pass
+    elif len(a) == 2 and a[0] == "unlock" and re.fullmatch(r"[A-Za-z0-9_-]{2,60}", a[1]):
+        only = unlock(a[1])  # who has the key of one disk may see that one, not the others
+    elif a == ["close"]:
+        close(uid)
+        return print(json.dumps({"done": True}))
+    else:
+        sys.exit("Unknown action.")
+    print(json.dumps({"disks": find(uid, only)}))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

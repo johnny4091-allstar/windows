@@ -161,6 +161,7 @@ const fromSystem=m=>{const w=wins.get(m.id);
   if(m.ev==='notify')toast(m.title||m.app,m.text||'');
   if(m.ev==='guard')GUARD.told(m.m);
   if(m.ev==='share')SHARE.told(m.m);
+  if(m.ev==='move')MOVE.told(m.m);
   if(m.ev==='progress')onProgress(m)};
 window.fromSystem=fromSystem;
 

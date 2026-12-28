@@ -37,4 +37,26 @@
     <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_self</allow_active></defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/updraft/pin</annotate>
   </action>
+  <!-- Looking for disks opens the folders of everybody who used Windows on them, so it takes an administrator. A locked disk takes its own key. -->
+  <action id="os.updraft.windows.find">
+    <description>Open the disks of Windows for reading</description>
+    <message>Enter your password to look into the disks of Windows</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>auth_admin_keep</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/updraft/windisk</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">find</annotate>
+  </action>
+  <action id="os.updraft.windows.unlock">
+    <description>Open a disk locked by BitLocker with its recovery key</description>
+    <message>Enter your password to open the locked disk</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/updraft/windisk</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">unlock</annotate>
+  </action>
+  <action id="os.updraft.windows.close">
+    <description>Put the disks of Windows away</description>
+    <message>Enter your password to put the disks away</message>
+    <defaults><allow_any>no</allow_any><allow_inactive>no</allow_inactive><allow_active>yes</allow_active></defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/lib/updraft/windisk</annotate>
+    <annotate key="org.freedesktop.policykit.exec.argv1">close</annotate>
+  </action>
 </policyconfig>

@@ -31,7 +31,7 @@ class Share:
             m = json.loads(line)
             if m.get("ev"):
                 if m["ev"] == "state":
-                    self.busy = any(j["state"] == "go" for j in m["jobs"])
+                    self.busy = any(j["state"] == "go" for j in m["jobs"]) or (m.get("old") or {}).get("stage") == "go"
                 self.tell(m)
             elif w := self.waiting.pop(m.get("id"), None):
                 w[1].update(m)

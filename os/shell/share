@@ -8,7 +8,7 @@ service in between: the phone opens a page that this program serves.
   - The firewall lets phones reach it only on a network that was marked as home, or on this computer's own Wi-Fi.
 
 The desktop starts it as the person who is signed in and talks to it over standard input and output, one line of JSON at a time."""
-import base64, collections, hashlib, hmac, http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, subprocess, sys, threading, time, urllib.parse, zipfile
+import base64, collections, functools, hashlib, hmac, http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, subprocess, sys, threading, time, urllib.parse, zipfile
 from pathlib import Path
 
 HERE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
@@ -105,6 +105,52 @@ def settle(part, where, name):
     raise OSError("no free name")
 
 
+# ---------- a whole old computer ----------
+LETTERS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # none that look like another one
+HOMES = {"Documents": "DOCUMENTS", "Pictures": "PICTURES", "Music": "MUSIC", "Videos": "VIDEOS", "Desktop": "DESKTOP", "Downloads": "DOWNLOAD"}
+
+
+def stretch(code):
+    """A typed code is short, so trying them all is made slow. phone.js does the same."""
+    k = b""
+    for _ in range(60000):
+        k = hashlib.sha256(k + code.encode()).digest()
+    return k
+
+
+@functools.lru_cache
+def home(name):
+    p = run("xdg-user-dir", HOMES[name]).strip() if name in HOMES else ""
+    return Path(p) if p and Path(p) != Path.home() else Path.home() / name
+
+
+def fits(name):
+    """One part of a path from Windows, as this disk can hold it."""
+    n = re.sub(r"[\x00-\x1f\x7f/\\]", " ", str(name))
+    if n.strip() in ("", ".", ".."):
+        raise No("That could not be read.")
+    if len(n.encode("utf-8", "replace")) > 240:
+        stem, dot, end = n.rpartition(".")
+        stem, end = (stem, "~" + hashlib.sha256(n.encode("utf-8", "replace")).hexdigest()[:6] + "." + end) if dot and len(end) < 12 else (n, "~")
+        while len((stem + end).encode("utf-8", "replace")) > 240:
+            stem = stem[:-1]
+        n = stem + end
+    return n.encode("utf-8", "replace").decode()
+
+
+def already(to, size, at):
+    """Is this very file here, under its own name or with the number it got last time?"""
+    for n in range(1, 50):
+        p = to if n == 1 else to.with_name(f"{to.stem} ({n}){to.suffix}")
+        try:
+            s = p.stat()
+        except OSError:
+            return False
+        if s.st_size == size and abs(s.st_mtime - at) < 2.1:
+            return True
+    return False
+
+
 def room(total):
     PARTS.mkdir(parents=True, exist_ok=True, mode=0o700)
     if shutil.disk_usage(PARTS).free < total + (200 << 20):
@@ -126,13 +172,13 @@ class Hub:
             c = {}
         self.on, self.phones, self.nearby = c.get("on", True), {p["id"]: p for p in c.get("phones", [])}, c.get("nearby", True)
         self.jobs, self.pair, self.sessions, self.polls, self.serving, self.pushed, self.wrong = collections.OrderedDict(), None, {}, {}, None, 0, {}
-        self.addresses, self.late, self.quick, self.error = [], None, None, ""
+        self.addresses, self.late, self.quick, self.error, self.old = [], None, None, "", None
         shutil.rmtree(PARTS, ignore_errors=True)
 
     def save(self):
         CONF.parent.mkdir(parents=True, exist_ok=True)
         with open(os.open(str(CONF) + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
-            json.dump({"on": self.on, "nearby": self.nearby, "phones": list(self.phones.values())}, f)
+            json.dump({"on": self.on, "nearby": self.nearby, "phones": [p for p in self.phones.values() if not p.get("move")]}, f)
         os.replace(str(CONF) + ".new", CONF)
 
     # ---------- the picture for the desktop ----------
@@ -142,9 +188,10 @@ class Hub:
         if p and now > p["until"]:
             p = self.pair = None
         return {"on": self.on, "nearby": self.nearby, "name": name(), "at": self.addresses, "error": self.error, "quick": bool(self.quick and self.quick.on),
-                "phones": [{"id": i, "name": x["name"], "kind": x["kind"], "always": x.get("always", False), "here": self.here(i), "seen": x.get("seen", 0)} for i, x in self.phones.items()],
+                "phones": [{"id": i, "name": x["name"], "kind": x["kind"], "always": x.get("always", False), "here": self.here(i), "seen": x.get("seen", 0)} for i, x in self.phones.items() if not x.get("move")],
                 "pair": p and {"url": p["url"], "stage": p["stage"], "number": p["number"], "name": p["name"], "kind": p["kind"]},
-                "jobs": [self.show(j) for j in reversed(self.jobs.values())][:12]}
+                "old": self.old and {k: self.old[k] for k in ("stage", "code", "files", "of", "done", "total", "same", "bad")} | {"here": self.here(self.old["phone"])},
+                "jobs": [self.show(j) for j in reversed(self.jobs.values()) if j["dir"] != "move"][:12]}
 
     @staticmethod
     def show(j):
@@ -189,12 +236,14 @@ class Hub:
 
     def hello(self, b, ip):
         """A phone that read the code. Knowing the secret in it gets a phone as far as the question on this screen."""
-        p, salt = self.pair, str(b.get("salt", ""))
+        p, salt = self.old if b.get("kind") == "old" else self.pair, str(b.get("salt", ""))
         if not p or time.time() > p["until"] or not re.fullmatch(r"[\w-]{16,40}", salt):
             raise No("This code is too old. Make a new one on the computer.")
         if not hmac.compare_digest(mac(p["key"], "hello\n" + salt), str(b.get("mac", ""))):
             self.wrong[ip] = self.wrong.get(ip, 0) + 1
-            raise No("This code is too old. Make a new one on the computer.")
+            raise No("That code is not right. Look at your new computer again." if p is self.old else "This code is too old. Make a new one on the computer.")
+        if p is self.old:
+            return self.old_in(p, salt)
         if p["stage"] != "code" and p["salt"] != salt:
             raise No("Another phone used this code. Make a new one on the computer.")
         if p["stage"] == "code":
@@ -205,6 +254,93 @@ class Hub:
         if p["stage"] == "in":
             return {"state": "in", "id": p["phone"], "name": name()}
         return {"state": "wait", "number": p["number"], "name": name()}
+
+    # ---------- everything from an old computer ----------
+    def from_old(self):
+        """A short code to type on the old computer. Whoever types it stands in front of both screens, so there is no second question."""
+        was = self.old["was"] if self.old else self.on
+        self.old_out()
+        self.on = True
+        code = "".join(secrets.choice(LETTERS) for _ in range(8))
+        self.old = {"code": code, "key": stretch(code), "until": time.time() + 3600, "stage": "wait", "phone": "", "salt": "", "files": 0, "of": 0, "done": 0, "total": 0, "same": 0, "bad": 0, "was": was}
+        self.listen()
+        self.addresses = addresses()
+        if not any(":" not in a for a in self.addresses):
+            self.old_end()
+            raise No("Connect this computer to your home network first.")
+        self.tell()
+        return self.state()
+
+    def old_in(self, p, salt):
+        if p["stage"] != "wait" and p["salt"] != salt:
+            raise No("This code was used already. Get a new one on your new computer.")
+        if p["stage"] == "wait":
+            i = secrets.token_hex(4)
+            self.phones[i] = {"id": i, "name": "Old computer", "kind": "other", "key": mac(p["key"], "phone\n" + salt), "always": True, "move": True, "at": int(time.time()), "seen": int(time.time())}
+            p.update(stage="in", phone=i, salt=salt)
+            self.tell()
+        return {"state": "in", "id": p["phone"], "name": name()}
+
+    def old_out(self):
+        i = self.old and self.old["phone"]
+        self.old = None
+        if i in self.phones:
+            drop(i)
+
+    def old_end(self):
+        """Done, or not wanted any more. Sharing is on again only if it was before."""
+        if self.old:
+            self.on = self.old["was"]
+            self.old_out()
+            self.save()
+            self.listen()
+            self.tell()
+        return self.state()
+
+    def plan(self, p, b):
+        o = self.old
+        if not o or not p.get("move"):
+            raise No("gone")
+        if type(b.get("of")) is not int or type(b.get("total")) is not int:
+            raise No("That could not be read.")
+        o.update(stage="go", files=0, of=b["of"], done=0, total=b["total"], same=0, bad=0)
+        self.tell()
+
+    def bring(self, p, files):
+        """The next few hundred files, with their folders. The answer says which of them are not here yet."""
+        o = self.old
+        if not o or not p.get("move") or o["stage"] != "go":
+            raise No("gone")
+        if not isinstance(files, list) or not 0 < len(files) <= 500:
+            raise No("That could not be read.")
+        want, l = [], []
+        for n, f in enumerate(files):
+            if not isinstance(f, dict) or type(f.get("s")) is not int or not 0 <= f["s"] < 1 << 45 or type(f.get("t")) not in (int, float) or not isinstance(f.get("p"), list) or not 2 <= len(f["p"]) <= 60:
+                raise No("That could not be read.")
+            top, *rest = f["p"]
+            if top not in HOMES and top != "From Windows":
+                raise No("That could not be read.")
+            to = (home(top) if top in HOMES else home("Documents") / top).joinpath(*map(fits, rest))
+            if already(to, f["s"], f["t"] / 1000):
+                o["files"], o["same"], o["done"] = o["files"] + 1, o["same"] + 1, o["done"] + f["s"]
+                continue
+            want.append(n)
+            l.append({"name": to.name, "size": f["s"], "type": "", "done": 0, "path": None, "to": to, "time": f["t"] / 1000, "lock": threading.Lock()})
+        i = ""
+        if l:
+            room(sum(f["size"] for f in l))
+            j = self.job(p, "move", l, sum(f["size"] for f in l))
+            j["state"], i = "go", j["id"]
+        self.changed(slow=True)
+        return {"id": i, "want": want}
+
+    def brought(self, p, bad):
+        o = self.old
+        if not o or not p.get("move"):
+            raise No("gone")
+        o.update(stage="done", bad=bad if type(bad) is int else 0)
+        self.tell()
+        say(ev="old", files=o["files"], same=o["same"], bad=o["bad"])
 
     def let_in(self, yes, called=""):
         p = self.pair
@@ -312,12 +448,12 @@ class Hub:
         """One piece of a file. A phone that fell asleep goes on where it stopped."""
         with lock:
             j = self.jobs.get(i)
-            if not j or j["phone"] != p["id"] or j["dir"] != "up" or not 0 <= n < len(j["files"]):
+            if not j or j["phone"] != p["id"] or j["dir"] not in ("up", "move") or not 0 <= n < len(j["files"]):
                 raise No("gone")
             if j["state"] != "go":
                 raise No(j["state"])
             f = j["files"][n]
-        with j["lock"]:
+        with f.get("lock") or j["lock"]:
             if at != f["done"] or f["path"] or at + length > f["size"]:
                 return {"at": f["size"] if f["path"] else f["done"]}
             part = PARTS / f"{i}-{n}"
@@ -335,6 +471,8 @@ class Hub:
                         f["done"] += len(d)
                         j["done"] += len(d)
                         j["moved"] = time.time()
+                        if j["dir"] == "move" and self.old:
+                            self.old["done"] += len(d)
                         if j["state"] != "go":
                             raise No(j["state"])
                     self.changed(slow=True)
@@ -343,6 +481,16 @@ class Hub:
             return {"at": f["done"]}
 
     def arrived(self, j, f, part):
+        if j["dir"] == "move":
+            os.utime(part, (f["time"], f["time"]))
+            to = settle(part, f["to"].parent, f["to"].name)
+            with lock:
+                f["path"] = str(to)
+                if self.old:
+                    self.old["files"] += 1
+                if all(x["path"] for x in j["files"]):
+                    j["state"] = "done"
+            return self.changed(slow=True)
         to = settle(part, folder(f["type"]), f["name"])
         with lock:
             f["path"], f["name"] = str(to), to.name
@@ -417,7 +565,7 @@ class Hub:
         """Everything a phone has to know about, newest first."""
         out = []
         for j in reversed(self.jobs.values()):
-            if j["phone"] != i or time.time() - j["at"] > KEEP and j["state"] != "go":
+            if j["phone"] != i or j["dir"] == "move" or time.time() - j["at"] > KEEP and j["state"] != "go":
                 continue
             m = {"id": j["id"], "dir": j["dir"], "state": j["state"], "total": j["total"], "done": j["done"]}
             if j["dir"] == "down":
@@ -439,10 +587,12 @@ class Hub:
                 for j in list(self.jobs.values()):
                     if j["state"] == "ask" and j["dir"] == "up" and now - j["at"] > ASK:
                         self.stop(j["id"], "late")
-                    elif j["state"] == "go" and now - j["moved"] > (KEEP if j["dir"] == "up" else 900):
+                    elif j["state"] == "go" and now - j["moved"] > (900 if j["dir"] == "down" else KEEP):
                         self.stop(j["id"], "failed")
                 if self.pair and now > self.pair["until"]:
                     self.pair, dull = None, True
+                if self.old and self.old["stage"] == "wait" and now > self.old["until"]:
+                    self.old_end()
                 here = {i: self.here(i) for i in self.phones}
                 dull |= here != was
                 was = here
@@ -458,7 +608,7 @@ class Hub:
     # ---------- the door ----------
     def listen(self):
         """Listens only while sharing is on and somebody can use it: a phone that is known, or a code on the screen."""
-        want = self.on and bool(self.phones or self.pair or not CONF.exists() or self.nearby)
+        want = self.on and bool(self.phones or self.pair or self.old or not CONF.exists() or self.nearby)
         if want and not self.serving:
             self.addresses = addresses()
             try:
@@ -475,6 +625,7 @@ class Hub:
             threading.Thread(target=self.serving.serve_forever, kwargs={"poll_interval": 1}, daemon=True).start()
         elif not want and self.serving:
             s, self.serving = self.serving, None
+            s.socket.shutdown(socket.SHUT_RDWR)  # frees the door at once, so sharing can be switched on again right away
             threading.Thread(target=lambda: (s.shutdown(), s.server_close()), daemon=True).start()
         if self.quick:
             self.quick.set(bool(want and self.nearby))
@@ -611,6 +762,14 @@ class Visit(http.server.BaseHTTPRequestHandler):
                 if what == "offer":
                     j = hub.offer(p, b.get("files"), b.get("pics", ()), p.get("always", False))
                     return self.give({"id": j["id"], "state": j["state"]})
+                if what == "plan":
+                    hub.plan(p, b)
+                    return self.give({"ok": True})
+                if what == "bring":
+                    return self.give(hub.bring(p, b.get("files")))
+                if what == "brought":
+                    hub.brought(p, b.get("bad"))
+                    return self.give({"ok": True})
                 if what == "text":
                     hub.said(p["name"], str(b.get("text", "")), p["id"])
                     return self.give({"ok": True})
@@ -828,7 +987,7 @@ def stop(i):
 
 hub = Hub()
 hub.drop, hub.near = drop, near
-DO = {"state": begin, "code": hub.code, "close": close, "let": hub.let_in, "answer": hub.answer, "send": hub.send, "words": hub.words, "stop": stop, "drop": drop, "change": change, "switch": switch}
+DO = {"state": begin, "code": hub.code, "close": close, "let": hub.let_in, "answer": hub.answer, "send": hub.send, "words": hub.words, "stop": stop, "drop": drop, "change": change, "switch": switch, "old": hub.from_old, "old_end": hub.old_end}
 
 
 def main():

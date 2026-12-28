@@ -20,7 +20,7 @@ from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, JavaScriptCore
 BASE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
 SHELL = BASE / "shell"
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB", "/usr/lib/updraft"))
-import backend, hardware, near, protect
+import backend, hardware, moving, near, protect
 
 # Without a real graphics chip, plain drawing is both faster and safer than pretend 3D.
 SOFTWARE = bool(os.environ.get("UPDRAFT_SOFTWARE")) or not any(Path("/dev/dri").glob("renderD*"))
@@ -46,7 +46,7 @@ class Shell(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.pool = concurrent.futures.ThreadPoolExecutor(6)
         self.own, self.main, self.overlay, self.desktop, self.apps, self.nid = {}, None, None, None, {}, 0
-        self.watch = self.board = self.near = None
+        self.watch = self.board = self.near = self.move = None
         self.film = self.asked = False
         for name in ("launcher", "quick", "screens"):
             a = Gio.SimpleAction.new(name, None)
@@ -86,6 +86,7 @@ class Shell(Gtk.Application):
         self.watch = hardware.Watch(self.tell, self.pool.submit, self.awake)
         protect.Watch(lambda m: GLib.idle_add(lambda: self.tell(ev="guard", m=m) and False)).start()
         self.near = near.Share(lambda m: GLib.idle_add(lambda: self.tell(ev="share", m=m) and False))
+        self.move = moving.Move(lambda m: GLib.idle_add(lambda: self.tell(ev="move", m=m) and False))
         # Keep the monitor: without a reference it is thrown away at once and new programs never show up.
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
@@ -512,7 +513,7 @@ class Shell(Gtk.Application):
     def awake(self):
         """True while something is going on that must not be cut short: an update, or a program that fills the screen."""
         w = self.screen.get_active_window() if hasattr(self, "screen") else None
-        return self.working > 0 or bool(self.near and self.near.busy) or bool(w and w.is_fullscreen())
+        return self.working > 0 or bool(self.near and self.near.busy) or bool(self.move and self.move.busy) or bool(w and w.is_fullscreen())
 
     def keyboard(self, on, show=False):
         """The keyboard on the screen, for every program. It comes up by itself when a text box is pressed."""
@@ -568,7 +569,7 @@ ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in 
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(protect, n)) for n in ("guard", "vpn_file", "vpn_type", "vpn_code", "vpn_drop")})
 ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,
              finger=lambda s, on: hardware.Enrol.start(lambda **e: GLib.idle_add(lambda: s.tell(**e) and False)) if on else hardware.Enrol.stop(), finger_use=lambda s, where, on: hardware.finger_use(where, on))
-ASYNC.update(share=lambda s, op, *a: s.near.ask(op, *a), own_wifi=lambda s, on: near.own_wifi(on), own_wifi_can=lambda s: bool(near.card()))
+ASYNC.update(share=lambda s, op, *a: s.near.ask(op, *a), own_wifi=lambda s, on: near.own_wifi(on), own_wifi_can=lambda s: bool(near.card()), move=lambda s, op, *a: s.move.ask(op, *a))
 ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper(path="/usr/lib/updraft/check"),
              password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
 
