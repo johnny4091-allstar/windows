@@ -51,6 +51,7 @@ Setup asks for the language, the internet, a licence key or a free trial, a name
 
 - **What is it for?** Everyday, photos, IT work, video and music, or big games. Only the programs for the answers are added.
 - **Start free:** the trial lasts 14 days, needs no card and belongs to that one computer. Installing again does not start a new one.
+- **Keep Windows?** Choose Next to Windows, then Install alongside, and click the Windows part of the disk. From then on the computer asks for five seconds which of the two to start.
 - **No internet?** Setup works without it, and the programs come by themselves the first time the computer is online.
 
 From then on, the sun comes up over the sea each time the computer starts, and goes down when it shuts down.
@@ -137,7 +138,7 @@ Version 0.8.0 is a preview. Until version 0.4.0 the system was called Updraft.
 - **Tested with stand-ins:** the pages for a laptop, a folding laptop and a gaming PC, a virtual fingerprint reader and a virtual printer. The NVIDIA driver was installed and built, but never ran on a real card.
 - **Tested with real packets:** the firewall, and WireGuard and OpenVPN connections, in a virtual PC with its own servers. No VPN company's service has been tried yet.
 - **Tested with stand-ins for phones:** sharing, with browsers that behave like an iPhone and an Android phone. Not with a real phone yet, and sending straight from Android's own share menu (Quick Share) has never met one either.
-- **Not tested yet:** Upario Setup on real Windows, keeping Windows beside Upario, and real Wi-Fi, battery, sleep, camera, touch, fingerprint and graphics hardware.
+- **Not tested yet:** Upario Setup on real Windows, keeping a real Windows beside Upario (only a stand-in for it so far), and real Wi-Fi, battery, sleep, camera, touch, fingerprint and graphics hardware.
 
 ## In this repository
 
