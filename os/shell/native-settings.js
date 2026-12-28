@@ -77,7 +77,7 @@ activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 char
   try{LICENCE.take(await call('activate',k))}catch(e){return e.message}save();changed();toast('Upario is activated','Thank you for buying a licence.');return''};
 connect=()=>begin().catch(e=>{console.error('start: '+e.message);toast('Part of the desktop did not start',e.message)});
 const begin=async()=>{cloud.mode='live';cloud.owner=false;
-  const [a,l,p]=await Promise.all([call('about'),call('licence'),call('programs')]);DATA.about=a;INFO.version=a.version;INFO.live=a.live;INFO.ready=l.ready;LICENCE.take(l);programs=p;recount().catch(()=>{});
+  const [a,l,p]=await Promise.all([call('about'),call('licence'),call('programs')]);DATA.about=a;S.user||=a.user||'';INFO.version=a.version;INFO.live=a.live;INFO.ready=l.ready;LICENCE.take(l);programs=p;recount().catch(()=>{});
   /* What was chosen in the setup, on the very first start. */
   const f=S.met||INFO.live?null:await call('first').catch(()=>null);if(f){const {theme,...o}=f;Object.assign(S,o);S.sun=theme==='sun';if(theme)S.theme=S.sun?byClock():theme}
   sunny();desktop();look();warm();await pull();setInterval(sunny,60000);PARTS.begin();GUARD.begin();setInterval(pull,10000);save();

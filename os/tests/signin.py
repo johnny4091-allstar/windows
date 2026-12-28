@@ -244,9 +244,11 @@ class L:
     get_can_suspend = get_can_restart = get_can_shutdown = staticmethod(lambda: True)
     suspend, restart, shutdown = (staticmethod(lambda n=n: log("pressed", n)) for n in ("sleep", "restart", "off"))
 p = m.Person(os.getuid(), "ana", "Ana Lima"); p.refresh = lambda: None; p.pin, p.finger = int(sys.argv[2]), False
-w = m.SignIn(G(), [p], L)
-if len(sys.argv) > 3:
+if "touch" in sys.argv:
+    m.SignIn.touch = lambda s: True
+if "again" in sys.argv:
     m.GLib.timeout_add(1500, lambda: w.build() and False)
+w = m.SignIn(G(), [p], L)
 log("up")
 m.Gtk.main()
 """
@@ -277,6 +279,9 @@ if shutil.which("Xvfb") and shutil.which("xdotool"):
     same("a password instead of the PIN", types(t(PW), k("Return"), pin=4), [f"word {PW!r}"])
     same("the screen is built anew while typing", types(t("hafen lam"), ("sleep", "1.6"), t("pe 4417"), k("Return"), more=("again",)), [f"word {PW!r}"])
     same("with Tab the buttons can be reached and pressed", types(k("Tab"), k("Tab"), k("space"), wait=1), ["pressed sleep"])
+    if shutil.which("onboard"):
+        tap = lambda x, y: ("mousemove", str(x), str(y), "sleep", "0.3", "click", "1")
+        same("the keyboard on the screen, and the real one with it", types(t("ab"), tap(1017, 734), ("sleep", "7"), t("cd"), tap(420, 672), t("ef"), tap(1194, 50), ("sleep", "1"), t("gh"), k("Return"), more=("touch",), wait=2.2), ["word 'abcdsefgh'"])
     x.terminate()
 else:
     print("  no Xvfb or xdotool here, so typing was not checked")

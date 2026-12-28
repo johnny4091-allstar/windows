@@ -7,7 +7,7 @@ import sys
 if __name__ == "__main__":
     faulthandler.dump_traceback_later(60, exit=True)  # not ready after a minute: give up, and the plain one takes over
 
-import json, math, os, re, shutil, signal, stat, subprocess, time
+import ctypes, json, math, os, re, shutil, signal, stat, subprocess, time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -234,6 +234,27 @@ def face(person, size, ring=0):
     return Picture(size, size, paint)
 
 
+def listen(window):
+    """All typing goes to this window, wherever the mouse is.
+
+    X hands keys to whatever window inside the focused one the mouse is over, and that would be the keyboard on the screen.
+    GTK keeps a tiny window for the focus because of this, and moves there when a window manager asks it to. Here is none, so we ask."""
+    class Ask(ctypes.Structure):
+        _fields_ = [("type", ctypes.c_int), ("serial", ctypes.c_ulong), ("sent", ctypes.c_int), ("display", ctypes.c_void_p), ("window", ctypes.c_ulong),
+                    ("what", ctypes.c_ulong), ("format", ctypes.c_int), ("data", ctypes.c_long * 5), ("rest", ctypes.c_long * 24)]
+    X = ctypes.CDLL("libX11.so.6")
+    X.XOpenDisplay.restype, X.XInternAtom.restype = ctypes.c_void_p, ctypes.c_ulong
+    X.XInternAtom.argtypes, X.XCloseDisplay.argtypes = [ctypes.c_void_p, ctypes.c_char_p, ctypes.c_int], [ctypes.c_void_p]
+    X.XSendEvent.argtypes = [ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_long, ctypes.c_void_p]
+    window.get_display().sync()
+    d = X.XOpenDisplay(None)
+    if d:
+        name = lambda n: X.XInternAtom(d, n, 0)
+        ask = Ask(33, 0, 1, d, window.get_xid(), name(b"WM_PROTOCOLS"), 32, (ctypes.c_long * 5)(name(b"WM_TAKE_FOCUS")))  # 33 is a "client message"
+        X.XSendEvent(d, window.get_xid(), 0, 0, ctypes.byref(ask))
+        X.XCloseDisplay(d)
+
+
 class SignIn:
     def __init__(self, greeter, people, light, ready=lambda: None, done=lambda: None):
         self.g, self.people, self.light, self.ready, self.done = greeter, people, light, ready, done
@@ -267,6 +288,7 @@ class SignIn:
         w = self.win.get_window()
         w.set_cursor(Gdk.Cursor.new_from_name(self.win.get_display(), "default"))
         w.focus(Gdk.CURRENT_TIME)
+        listen(w)
         self.slide(self.sky_now(), 1.6)
         GLib.timeout_add_seconds(1, self.second)
         self.choose(self.who)
@@ -294,7 +316,12 @@ class SignIn:
     def place(self, _o, child, box):
         r = self.rects[self.main]
         box.x, box.y, box.width, box.height = r.x, r.y, r.width, r.height
+        if self.board and child is self.panel:  # above the keyboard
+            box.height -= self.board_height()
         return True
+
+    def board_height(self):
+        return round(self.rects[self.main].height * .34)
 
     # ----- the sky, the clock and the cards -----
     def hour(self):
@@ -429,16 +456,22 @@ class SignIn:
         self.panel = Gtk.Overlay()
         self.panel.add(Gtk.EventBox(visible_window=False))
         self.col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(12 * k), halign=Gtk.Align.END, valign=Gtk.Align.CENTER, margin_end=round(min(90 * k, r.width * .06)))
-        self.col.set_size_request(round(290 * k), -1)
+        self.col.set_size_request(round(302 * k), -1)
         self.panel.add_overlay(self.col)
-        foot = Gtk.Box(spacing=round(10 * k), halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=round(min(64 * k, r.width * .05)), margin_bottom=round(44 * k))
+        edge = round(4 * k)  # room for the ring around the button the keyboard is on
+        foot = Gtk.Box(spacing=round(2 * k), halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=max(0, round(min(64 * k, r.width * .05)) - edge), margin_bottom=round(44 * k) - edge)
         self.foot = {}
         L = self.light
-        tools = [("keyboard", "Keyboard on the screen", lambda: self.keys())] if self.touch() else []
-        tools += [(n, t, f) for n, t, f, can in (("sleep", "Sleep", L.suspend, L.get_can_suspend), ("restart", "Restart", L.restart, L.get_can_restart), ("off", "Shut down", L.shutdown, L.get_can_shutdown)) if can()]
+        tools = [("keyboard", "Close the keyboard" if self.board else "Keyboard on the screen", lambda: self.keys())] if self.board or self.touch() else []
+        if self.board:  # little room: only the way to close it, in the corner at the top
+            foot.set_property("valign", Gtk.Align.START)
+            foot.set_property("margin-top", round(24 * k))
+        tools += [] if self.board else [(n, t, f) for n, t, f, can in (("sleep", "Sleep", L.suspend, L.get_can_suspend), ("restart", "Restart", L.restart, L.get_can_restart), ("off", "Shut down", L.shutdown, L.get_can_shutdown)) if can()]
         for name, title, f in tools:
             b = self.button("", "foot", lambda _b, n=name, f=f: self.foot_pressed(n, f), title, name, 24)
             b.set_tooltip_text(title)
+            for side in ("top", "bottom", "start", "end"):
+                b.set_property("margin-" + side, edge)
             self.foot[name] = (b, title)
             foot.add(b)
         self.panel.add_overlay(foot)
@@ -447,6 +480,11 @@ class SignIn:
         if had and self.box:
             self.aim(had)
         self.panel.show_all()
+        if self.board:
+            shell, socket = self.board[1:]
+            socket.set_size_request(min(r.width - 24, round(900 * k)), self.board_height())
+            self.over.reorder_overlay(shell, -1)
+            shell.queue_resize()
 
     def button(self, text, kind, does, name="", pic="", size=27, ink=(1, 1, 1)):
         b = Gtk.Button(label=text) if text else Gtk.Button()
@@ -495,7 +533,7 @@ class SignIn:
             self.box.connect("changed", lambda e: self.note and e.get_text() and self.say(""))
             row.add(self.box)
             row.add(self.button("", "go", lambda _b: self.send(), "Sign in", "arrow", 24, NIGHTBLUE))
-            add(row, margin_top=round(8 * k))
+            add(row, margin_top=round(8 * k), margin_start=round(5 * k), margin_end=round(5 * k), margin_bottom=round(4 * k))
             add(self.says)
             links = Gtk.Box(spacing=round(8 * k))
             if p and p.pin and not self.asks:
@@ -557,12 +595,9 @@ class SignIn:
             self.shake = 0 if t >= 1 else math.sin(t * 4 * math.pi) * 10 * self.k * (1 - t)
             if self.box is None:
                 self.dots.queue_draw()
-            elif t < 1:
-                self.box.get_parent().set_margin_start(max(0, round(10 * self.k + self.shake)))
-                self.box.get_parent().set_margin_end(max(0, round(10 * self.k - self.shake)))
             else:
-                self.box.get_parent().set_margin_start(0)
-                self.box.get_parent().set_margin_end(0)
+                self.box.get_parent().set_margin_start(max(0, round(5 * self.k + self.shake / 2)))
+                self.box.get_parent().set_margin_end(max(0, round(5 * self.k - self.shake / 2)))
             return t < 1
         GLib.timeout_add(16, go)
 
@@ -699,23 +734,22 @@ class SignIn:
             self.board[0].terminate()
             self.over.remove(self.board[1])
             self.board = None
-            return
+            return None if self.leaving else self.build()
         if on is False:
             return
         p = subprocess.Popen(["onboard", "--xid"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
-        r = self.rects[self.main]
         shell = Gtk.Overlay()
         shell.add(Gtk.EventBox(visible_window=False))
         socket = Gtk.Socket(valign=Gtk.Align.END, halign=Gtk.Align.CENTER)
-        socket.set_size_request(min(r.width - 24, round(900 * self.k)), round(r.height * .34))
         shell.add_overlay(socket)
         shell.set_overlay_pass_through(socket, False)
         self.over.add_overlay(shell)
         self.over.set_overlay_pass_through(shell, True)
         shell.show_all()
-        self.board = (p, shell)
+        self.board = (p, shell, socket)
         if self.box is None and self.who:
-            self.swap(True)
+            self.usepw, self.typed, self.note = True, "", ""
+        self.build()
         GLib.io_add_watch(p.stdout, GLib.PRIORITY_DEFAULT, GLib.IO_IN | GLib.IO_HUP, lambda f, _c: (lambda x: x.isdigit() and self.board and socket.add_id(int(x)))(f.readline().strip()) and False)
 
     def key(self, _w, e):
