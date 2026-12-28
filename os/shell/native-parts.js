@@ -17,7 +17,8 @@ let how='off',hand=false;
 const board=(again=false)=>{const n=P.d.now,want=hand?'stay':P.d.touch&&n.osk&&(n.tablet||!P.d.keys)?'auto':'off',on=want!=='off'||P.d.touch&&n.osk&&there('onboard.desktop');
  document.body.classList.toggle('typing',want!=='off');if(P.board!==on){P.board=on;statusBar()}
  if(want===how&&!again)return;how=want;return call('keyboard',want).catch(e=>{if(!hand)return;hand=false;toast('The keyboard did not open',e.message);board()})};
-const keysUp=async on=>{hand=on??!await call('keyboard','look').catch(()=>false);return board(true)};
+let moving=null; // on a slow computer it takes a moment, and a second press must not close it again
+const keysUp=on=>moving??=(async()=>{hand=on??!await call('keyboard','look').catch(()=>false);return board(true)})().finally(()=>{moving=null});
 {const o=openApp;openApp=(id,arg)=>id==='osk'||id==='onboard.desktop'?(hide(),seen('osk'),keysUp(true)):o(id,arg)}
 {const p=$('#pill'),c=p.onclick;p.onclick=e=>{if(!e.target.closest('[data-board]'))return c(e);hide();keysUp()}}
 const fresh=(a,b)=>b.filter(x=>!a.includes(x));

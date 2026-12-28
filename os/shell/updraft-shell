@@ -553,9 +553,12 @@ class Shell(Gtk.Application):
             return self.keyboard_now(how)
 
     def keyboard_now(self, how):
-        ask = lambda *a: subprocess.run(["busctl", "--user", a[0], "org.onboard.Onboard", "/org/onboard/Onboard/Keyboard", "org.onboard.Onboard.Keyboard", a[1]], capture_output=True, text=True).stdout
+        me = "org.onboard.Onboard.Keyboard"
+        # Without auto-start=no, the question itself would start a second keyboard next to ours.
+        ask = lambda *a: subprocess.run(["busctl", "--user", "--auto-start=no", "call", "org.onboard.Onboard", "/org/onboard/Onboard/Keyboard", *a], capture_output=True, text=True).stdout
+        there = lambda: "true" in ask("org.freedesktop.DBus.Properties", "Get", "ss", me, "Visible")
         if how == "look":
-            return bool(self.board and self.board.poll() is None and "true" in ask("get-property", "Visible"))
+            return bool(self.board and self.board.poll() is None and there())
         if self.board and (how == "off" or self.board.poll() is not None):
             self.board.terminate()
             self.board.wait()
@@ -579,15 +582,15 @@ class Shell(Gtk.Application):
                 subprocess.run(["gsettings", "set", "org.onboard.window." + ("landscape" if a.width > a.height else "portrait"), k, str(v)])
             self.board = subprocess.Popen(["onboard"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         elif how == "auto":
-            ask("call", "Hide")
+            ask(me, "Hide")
         if how == "stay":
             seen = 0
             for _ in range(40):  # while it starts it answers already, and then hides once more
-                seen = seen + 1 if "true" in ask("get-property", "Visible") else 0
+                seen = seen + 1 if there() else 0
                 if seen > 2:
                     break
                 if not seen:
-                    ask("call", "Show")
+                    ask(me, "Show")
                 time.sleep(.3)
         return True
 
