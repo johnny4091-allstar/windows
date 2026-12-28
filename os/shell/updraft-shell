@@ -269,7 +269,8 @@ class Shell(Gtk.Application):
             self.desktop = self.window(Gdk.WindowTypeHint.DESKTOP, "Desktop", view)
             self.desktop.set_keep_below(True)
             self.fit()
-            view.connect("ready-to-show", lambda *_: (self.desktop.show_all(), self.fit()))
+            # Until the wallpaper is in it, the picture from the start-up stays. native.js says when, and this does not wait for ever.
+            GLib.timeout_add(6000, self.appear)
             return view
         app = name[4:]
         # The page brings its own title a moment later.
@@ -397,6 +398,12 @@ class Shell(Gtk.Application):
             return False
         {"show": lambda: w.activate(t), "min": w.minimize, "close": lambda: w.close(t)}[what]()
         return True
+
+    def appear(self):
+        if self.desktop and not self.desktop.get_visible():
+            self.desktop.show_all()
+            self.fit()
+        return False
 
     def raise_app(self, app, minimise=False):
         w = self.own.get(app)
@@ -558,7 +565,7 @@ class Shell(Gtk.Application):
 
 # What the page may ask for. MAIN runs with the user interface, ASYNC in the background.
 MAIN = {
-    "shape": Shell.shape, "focus": Shell.focus, "strut": Shell.strut, "raise": Shell.raise_app, "launch": Shell.launch, "open": Shell.open_path,
+    "shape": Shell.shape, "focus": Shell.focus, "strut": Shell.strut, "raise": Shell.raise_app, "appear": Shell.appear, "launch": Shell.launch, "open": Shell.open_path,
     "window": Shell.window_op, "programs": Shell.programs, "pick_files": Shell.pick_files, "clip": Shell.clip, "link": Shell.link,
     "lock": lambda s: backend.run("light-locker-command", "--lock") and None,
 }

@@ -240,7 +240,7 @@ class SignIn:
         self.locked = greeter.get_lock_hint()
         self.now, self.goal, self.t, self.leaving = sky.WALL, None, 0, False
         self.cache, self.typed, self.shake, self.busy, self.note, self.sure, self.asks = {}, "", 0, False, "", None, None
-        self.usepw, self.board, self.tick = False, None, 0
+        self.usepw, self.box, self.board, self.tick, self.tabbed = False, None, None, 0, False
         self.win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL, app_paintable=True, title="Sign in")
         self.over = Gtk.Overlay()
         self.back = Gtk.DrawingArea()
@@ -422,6 +422,7 @@ class SignIn:
         self.k = max(.7, min(3, r.height / 860, r.width / 1100))
         self.bat = battery()
         self.sheet.load_from_data(css(self.k))
+        had = self.box.get_text() if self.box else ""  # the mouse went to another screen, or a screen was plugged in
         if self.panel:
             self.over.remove(self.panel)
         k = self.k
@@ -443,6 +444,8 @@ class SignIn:
         self.panel.add_overlay(foot)
         self.over.add_overlay(self.panel)
         self.fill()
+        if had and self.box:
+            self.aim(had)
         self.panel.show_all()
 
     def button(self, text, kind, does, name="", pic="", size=27, ink=(1, 1, 1)):
@@ -520,7 +523,19 @@ class SignIn:
         self.col.show_all()
         self.col.set_sensitive(not self.busy)
         self.tell_state()
-        GLib.idle_add(lambda: (self.box or self.win).grab_focus() and False if self.box else self.win.set_focus(None) and False)
+        self.tabbed = False
+        self.aim()  # at once: GTK would put the keyboard on the sleep button, and a space in a password would press it
+        GLib.idle_add(lambda: self.tabbed or self.aim() and False)
+
+    def aim(self, text=None):
+        """The keyboard writes the password. What was typed already stays."""
+        if self.box and text is not None:
+            self.box.set_text(text)
+        if not self.box:
+            self.win.set_focus(None)
+        elif self.win.get_focus() is not self.box or text is not None:
+            self.box.grab_focus_without_selecting()
+            self.box.set_position(-1)
 
     def draw_dots(self, cr, w, h):
         n, k, r = self.who.pin, self.k, 6.5 * self.k
@@ -710,7 +725,23 @@ class SignIn:
         if e.keyval == Gdk.KEY_Escape:
             self.choose(self.who)
             return True
-        if self.box is None and self.who and not e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK):
+        if e.keyval in (Gdk.KEY_Tab, Gdk.KEY_ISO_Left_Tab, Gdk.KEY_Up, Gdk.KEY_Down, Gdk.KEY_Left, Gdk.KEY_Right):
+            self.tabbed = True
+            return False
+        # A button is only pressed by the keyboard when somebody went there with Tab or the arrows. All other typing belongs to the sign-in.
+        enter, held = e.keyval in (Gdk.KEY_Return, Gdk.KEY_KP_Enter, Gdk.KEY_ISO_Enter), e.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK)
+        if self.win.get_focus() is not self.box or self.box is None:
+            if (enter or c == " ") and self.tabbed:
+                return False
+            if self.box and enter:
+                self.send()
+                return True
+            if self.box and c.isprintable() and c != "\0" and not held:
+                self.aim(self.box.get_text() + c)
+                return True
+            if enter or c == " ":
+                return True
+        if self.box is None and self.who and not held:
             if c.isdigit() and c.isascii():
                 self.digit(c)
                 return True
@@ -720,7 +751,7 @@ class SignIn:
             if c.isprintable() and c != " " and c != "\0":  # letters are a password, so go there with what was typed
                 had = self.typed + c
                 self.swap(True)
-                GLib.idle_add(lambda: (self.box.grab_focus(), self.box.set_text(had), self.box.set_position(-1)) and False)
+                self.aim(had)
                 return True
         return False
 

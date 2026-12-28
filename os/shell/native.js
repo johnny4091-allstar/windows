@@ -68,9 +68,12 @@ const desktop=()=>{back=child('desktop','Desktop','width=800,height=600','deskto
   $('#icons',d).onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.app==='bin'?ask('launch','updraft-bin.desktop'):openApp(b.dataset.app)};
   d.addEventListener('contextmenu',e=>{if(e.target.closest('textarea'))return;e.preventDefault();hide();const own=e.target.closest('#icons [data-app]');if(own)return iconMenu(own.dataset.app,e.screenX,e.screenY);menu(e.screenX,e.screenY,[['Open Files',()=>openApp('files')],['Change wallpaper',()=>openApp('settings','personal')],['Display settings',()=>openApp('settings','display')],['Open Terminal',()=>openApp('term')],['Lock',lock]])})};
 desktopDoc=()=>back?.document;
-let papered='';const FIXED=['setup','files','web','settings','store','games','bin'];
+let papered='';
+/* The window of the desktop appears once its styles and its picture are there, so nothing white or empty is ever seen. */
+const painted=async d=>{for(let i=0;i<100&&[...d.querySelectorAll('link[rel=stylesheet]')].some(l=>!l.sheet);i++)await new Promise(r=>setTimeout(r,30));await Promise.all([...$('#paper',d).querySelectorAll('img')].map(i=>i.decode().catch(()=>{})));call('appear').catch(()=>{})};
+const FIXED=['setup','files','web','settings','store','games','bin'];
 onDesktop=()=>[...FIXED.filter(k=>k==='bin'||usable(k)),...S.icons.filter(k=>!FIXED.includes(k)&&(APPS[k]?usable(k):there(k)))];
-icons=()=>{if(!back)return;const d=back.document;dress(d);const p=paperNow();if(p!==papered){$('#paper',d).innerHTML=scene(p);papered=p}
+icons=()=>{if(!back)return;const d=back.document;dress(d);const p=paperNow();if(p!==papered){$('#paper',d).innerHTML=scene(p);if(!papered)painted(d);papered=p}
   const h=onDesktop().map(k=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${k==='bin'?ic(k):pic(k)}<span>${k==='bin'?'Bin':esc(nameOf(k))}</span></button>`).join('');fill($('#icons',d),h,logoBox.desk)};
 iconMenu=(k,x,y)=>{if(k==='bin')return;const p=APPS[k]?null:BY[k],mine2=S.icons.includes(k);
   menu(x,y,[['Open',()=>openApp(k)],!FIXED.includes(k)&&(mine2?['Remove from desktop',()=>{S.icons=S.icons.filter(i=>i!==k);save();icons()}]:['Add to desktop',()=>{S.icons.push(k);save();icons()}]),p?SHOP.has(p)&&['Remove app',()=>{hide();SHOP.drop(p)}]:APPS[k]&&!APPS[k].prog&&!CORE.includes(k)&&['Remove app',()=>{hide();dropApp(k)}]])};

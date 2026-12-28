@@ -225,6 +225,63 @@ try:
 except RuntimeError:
     same("a sign-in that never asks ends it", True)
 
+# ---------- typing, on a screen nobody sees ----------
+WINDOW = """
+import importlib.machinery, importlib.util, sys, os
+l = importlib.machinery.SourceFileLoader("signin", sys.argv[1]); m = importlib.util.module_from_spec(importlib.util.spec_from_loader("signin", l)); sys.modules["signin"] = m; l.exec_module(m)
+log = lambda *a: print(*a, flush=True)
+class G:
+    on, inside = {}, False
+    connect = lambda s, n, f: s.on.__setitem__(n, f)
+    get_lock_hint = lambda s: False
+    get_select_user_hint = lambda s: None
+    get_in_authentication = lambda s: s.inside
+    get_is_authenticated = lambda s: False
+    def cancel_authentication(s): s.inside = False
+    def authenticate(s, n): s.inside = True; m.GLib.timeout_add(100, lambda: s.on["show-prompt"](s, "Password: ", 1) and False)
+    def respond(s, w): log("word", repr(w))
+class L:
+    get_can_suspend = get_can_restart = get_can_shutdown = staticmethod(lambda: True)
+    suspend, restart, shutdown = (staticmethod(lambda n=n: log("pressed", n)) for n in ("sleep", "restart", "off"))
+p = m.Person(os.getuid(), "ana", "Ana Lima"); p.refresh = lambda: None; p.pin, p.finger = int(sys.argv[2]), False
+w = m.SignIn(G(), [p], L)
+if len(sys.argv) > 3:
+    m.GLib.timeout_add(1500, lambda: w.build() and False)
+log("up")
+m.Gtk.main()
+"""
+
+
+def types(*keys, pin=0, more=(), wait=0, ends="word"):
+    """What comes out when somebody types this into a fresh sign-in screen."""
+    j = subprocess.Popen([sys.executable, "-c", WINDOW, str(WHERE / "signin"), str(pin), *more], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, env={**os.environ, "DISPLAY": ":77", "HOME": str(T), "GDK_BACKEND": "x11"})
+    j.stdout.readline()
+    time.sleep(wait)
+    for k in keys:
+        subprocess.run(["xdotool", *k], env={**os.environ, "DISPLAY": ":77"}, stderr=subprocess.DEVNULL)
+        time.sleep(.15)
+    subprocess.run(["timeout", "2", "sh", "-c", "sleep 1"])
+    j.terminate()
+    return j.stdout.read().splitlines()
+
+
+if shutil.which("Xvfb") and shutil.which("xdotool"):
+    x = subprocess.Popen(["Xvfb", ":77", "-screen", "0", "1280x800x24", "-ac"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    time.sleep(1)
+    t, k = (lambda w: ("type", "--delay", "25", w)), (lambda *w: ("key", *w))
+    PW = "hafen lampe 4417"
+    same("a password with spaces, typed while the screen still fades in", types(t(PW), k("Return")), [f"word {PW!r}"])
+    same("and typed later", types(t(PW), k("Return"), wait=2.2), [f"word {PW!r}"])
+    same("spaces and Enter alone press no button", types(k("space"), k("space"), k("Return"), pin=4), [])
+    same("a PIN, typed at once", types(t("4071"), pin=4), ["word '4071'"])
+    same("a password instead of the PIN", types(t(PW), k("Return"), pin=4), [f"word {PW!r}"])
+    same("the screen is built anew while typing", types(t("hafen lam"), ("sleep", "1.6"), t("pe 4417"), k("Return"), more=("again",)), [f"word {PW!r}"])
+    same("with Tab the buttons can be reached and pressed", types(k("Tab"), k("Tab"), k("space"), wait=1), ["pressed sleep"])
+    x.terminate()
+else:
+    print("  no Xvfb or xdotool here, so typing was not checked")
+
+
 # ---------- the plain sign-in screen takes over ----------
 box = T / "greeter"
 box.mkdir()
