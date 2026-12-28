@@ -64,7 +64,7 @@ try {
   ok('changes at the same time', d.made.every(k => !p.active.includes(print(k))) && p.active.length === before + 3);
   // Price and trial.
   for (const b of [{url: 'javascript:alert(1)', trial: 14}, {url: 'http://x.example', trial: 14}, {url: 'https://x.example/"><script>', trial: 14}, {trial: -1}, {trial: 1000}, {trial: 'x'}]) ok('bad shop', (await post('shop', b))[0] === 400);
-  await post('shop', {price: ' $29 ', url: 'https://shop.example/upario', trial: 30}); ok('shop saved', JSON.stringify((await get('/api/shop'))[1]) === JSON.stringify({price: '$29', url: 'https://shop.example/upario', trial: 30}));
+  await post('shop', {one: '29', url: 'https://shop.example/upario', trial: 30}); ok('shop saved', JSON.stringify((await get('/api/shop'))[1]) === JSON.stringify({price: '$29', url: 'https://shop.example/upario', trial: 30}));
   // Sending: only to Render, and only when the hook is right.
   env.RENDER_HOOK = 'https://evil.example/deploy/srv-a?key=b'; ok('only Render is called', (await post('change', {id: one, on: true}))[1].sent === 'off');
   const real = globalThis.fetch; let called = 0; env.RENDER_HOOK = 'https://api.render.com/deploy/srv-abc123?key=xyz';

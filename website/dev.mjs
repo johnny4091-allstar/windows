@@ -15,10 +15,10 @@ export async function start({port = 0, folder, env = {}, context = 'production',
   process.env.NETLIFY_BLOBS_CONTEXT = Buffer.from(JSON.stringify({edgeURL: `http://localhost:${at.port}`, uncachedEdgeURL: `http://localhost:${at.port}`, token: 'local', siteID: 'local', deployID: 'local'})).toString('base64');
   globalThis.Netlify = {env: {get: k => env[k] ?? process.env[k]}, context: {deploy: {context}}};
   const fn = {};
-  for (const n of ['admin', 'shop', 'keys', 'activate']) fn[n] = (await import(pathToFileURL(join(here, `netlify/functions/${n}.mts`)))).default;
+  for (const n of ['admin', 'shop', 'keys', 'activate', 'buy', 'paid']) fn[n] = (await import(pathToFileURL(join(here, `netlify/functions/${n}.mts`)))).default;
   const csp = (await readFile(join(here, '../netlify.toml'), 'utf8')).match(/Content-Security-Policy = "(.+)"/)[1];
   const server = createServer(async (q, r) => {
-    const url = new URL(q.url, 'http://' + q.headers.host), m = url.pathname.match(/^\/api\/(admin|shop|keys|activate)(?:\/([\w-]+))?$/);
+    const url = new URL(q.url, 'http://' + q.headers.host), m = url.pathname.match(/^\/api\/(admin|shop|keys|activate|buy|paid)(?:\/([\w-]+))?$/);
     try {
       if (m) {
         const parts = []; for await (const c of q) parts.push(c);
@@ -28,7 +28,7 @@ export async function start({port = 0, folder, env = {}, context = 'production',
       }
       let f = normalize(decodeURIComponent(url.pathname)); if (f.endsWith('/')) f += 'index.html';
       const d = await readFile(join(here, 'dist', f));
-      r.writeHead(200, {'content-type': TYPE[extname(f)] || 'application/octet-stream', ...(f.startsWith('/admin/') ? {'content-security-policy': csp} : {})}); r.end(d);
+      r.writeHead(200, {'content-type': TYPE[extname(f)] || 'application/octet-stream', ...(/^\/(admin|buy)\//.test(f) ? {'content-security-policy': csp} : {})}); r.end(d);
     } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'EISDIR') console.error(e); r.writeHead(e.code ? 404 : 500); r.end(); }
   });
   await new Promise(y => server.listen(port, y));

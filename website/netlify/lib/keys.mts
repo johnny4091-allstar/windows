@@ -34,14 +34,16 @@ export async function list(): Promise<Key[]> {
 // One key. The first ones were made before there was a website and may not be in the store yet.
 export const find = async (which: string) => await store().get('key/' + which, {type: 'json'}) as Key | null ?? (start as Key[]).find(k => k.id === which) ?? null;
 
+export const keyFrom = (bytes: Uint8Array) => {const body = [...bytes.subarray(0, 24)].map(b => ABC[b & 31]).join(''); return body + check(body);};
 export async function make(who: string, count: number) {
-  const made: string[] = [], at = new Date().toISOString().slice(0, 19) + 'Z', s = store();
-  for (let i = 0; i < count; i++) {
-    const body = [...randomBytes(24)].map(b => ABC[b & 31]).join(''), k = body + check(body);
-    await s.setJSON('key/' + id(k), {id: id(k), tail: k.slice(-5), who, on: true, at} satisfies Key, {onlyIfNew: true});
-    made.push(pretty(k));
-  }
-  return made;
+  const made = Array.from({length: count}, () => keyFrom(randomBytes(24))), at = new Date().toISOString().slice(0, 19) + 'Z';
+  await setKeys(made.map(key => ({key, who, at})));
+  return made.map(pretty);
+}
+// Keys that start to work, and the marks of keys that stop.
+export async function setKeys(on: {key: string; who: string; at: string}[], off: string[] = []) {
+  const s = store();
+  await Promise.all([...on.map(({key: k, who, at}) => s.setJSON('key/' + id(k), {id: id(k), tail: k.slice(-5), who, on: true, at} satisfies Key, {onlyIfNew: true})), ...off.map(i => change(i, {on: false}))]);
 }
 
 export async function change(which: string, to: Partial<Pick<Key, 'on' | 'who'>>) {

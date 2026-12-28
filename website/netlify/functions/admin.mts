@@ -2,6 +2,8 @@
 import type {Config, Context} from '@netlify/functions';
 import {arrived, change, list, make, send, setShop, shop, tidyWho} from '../lib/keys.mts';
 import {free, more, places, trials} from '../lib/lock.mts';
+import {CURS, each, hook, hooked, mode, money, orders, payBack, Refused, sale, setSale, siteOf} from '../lib/pay.mts';
+import {about, canGet} from '../lib/file.mts';
 import {enter, inside, ours, out, ready} from '../lib/door.mts';
 
 const say = (data: unknown, status = 200, more: Record<string, string> = {}) => Response.json(data, {status, headers: {'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...more}});
@@ -9,6 +11,9 @@ const no = (message: string, status = 400) => say({error: message}, status);
 
 // Every key, with the computer it is locked to.
 const all = async () => {const [keys, pcs] = await Promise.all([list(), places()]); return keys.map(k => ({...k, ...pcs[k.id]}));};
+// How the shop stands: which money it takes, whether Stripe knows where to call, and whether buyers can get the download.
+const buying = (req: Request) => siteOf(req) + '/buy/';
+const till = async (req: Request) => {const s = await sale(), m = mode(); return {...s, mode: m, hook: !!m && await hooked(siteOf(req)), token: canGet(), file: await about()};};
 
 export default async (req: Request, context: Context) => {
   const what = context.params.what, post = req.method === 'POST';
@@ -27,7 +32,8 @@ export default async (req: Request, context: Context) => {
   if (!inside(req)) return no('Please sign in again.', 401);
 
   if (post && what === 'out') return say({in: false}, 200, {'set-cookie': out()});
-  if (!post && what === 'keys') return say({keys: await all(), shop: await shop()});
+  if (!post && what === 'keys') return say({keys: await all(), shop: await shop(), sale: await till(req)});
+  if (!post && what === 'orders') return say({orders: await orders()});
   if (!post && what === 'trials') return say({trials: await trials()});
   if (!post && what === 'arrived') return say({arrived: await arrived()});
   if (post && what === 'make') {
@@ -52,12 +58,37 @@ export default async (req: Request, context: Context) => {
     if (typeof body.id !== 'string' || !/^[\w-]{16}$/.test(body.id) || !await more(body.id, 14)) return no('There is no such trial.', 404);
     return say({trials: await trials()});
   }
+  if (post && what === 'back') {
+    try { return await payBack(String(body.order || '')) ? say({orders: await orders(), keys: await all()}) : no('There is no such order.', 404); } catch (e) { if (!(e instanceof Refused)) throw e; return no(e.message, 502); }
+  }
   if (post && what === 'shop') {
-    const price = tidyWho(body.price).slice(0, 40), url = String(body.url ?? '').trim(), trial = Number(body.trial);
+    const old = await sale(), trial = Number(body.trial), url = String(body.url ?? '').trim(), num = (v: unknown) => v === '' || v === null || v === undefined ? 0 : Math.round(Number(v) * 100);
+    const s = {...old, cents: num(body.one), three: num(body.three), ten: num(body.ten), cur: String(body.cur ?? old.cur), mail: tidyWho(body.mail), free: body.free === true};
     if (url && (!/^https:\/\/[^\s"<>]+$/.test(url) || url.length > 500)) return no('The link must start with https://');
     if (!Number.isInteger(trial) || trial < 0 || trial > 365) return no('The trial is a number of days from 0 to 365.');
-    await setShop({price, url, trial});
-    return say({shop: await shop(), sent: await send()});
+    if (!CURS.includes(s.cur)) return no('Choose one of the currencies.');
+    for (const c of [s.cents, s.three, s.ten]) if (!Number.isInteger(c) || c < 0 || c > 1000000 || c && c < 100) return no('A price is a number from 1 to 10,000.');
+    if (s.three > s.cents || s.ten > (s.three || s.cents)) return no('More computers must not cost more for each.');
+    if (s.mail && !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(s.mail)) return no('That is not an email address.');
+    if (s.free && !canGet()) return no('First connect the download, so there is something to give.');
+    if (old.open && !s.cents) return no('The shop is open, so it needs a price. Close it first.');
+    await setSale(s);
+    await setShop({price: s.cents ? money(s.cents, s.cur) : '', url: old.open ? buying(req) : url, trial});
+    return say({shop: await shop(), sale: await till(req), sent: await send()});
+  }
+  if (post && what === 'open') {
+    const s = await sale(), on = body.on === true;
+    if (on) {
+      if (!mode()) return no('First connect the shop to Stripe.');
+      if (!each(s, 1)) return no('First save a price.');
+      if (mode() === 'live' && !s.mail) return no('First save an email address where buyers can reach you.');
+      if (mode() === 'live' && !await about()) return no('First connect the download. Otherwise people pay and cannot get Upario.');
+      try { await hook(siteOf(req)); } catch (e) { if (!(e instanceof Refused)) throw e; return no('Stripe says: ' + e.message, 502); }
+    }
+    // Test money never opens the shop for others. It only makes everything ready for the owner to try.
+    const open = on && mode() === 'live'; await setSale({...s, open});
+    const was = await shop(), page = buying(req); await setShop({...was, url: open ? page : was.url === page ? '' : was.url});
+    return say({shop: await shop(), sale: await till(req), sent: await send()});
   }
   return no('There is nothing here.', 404);
 };

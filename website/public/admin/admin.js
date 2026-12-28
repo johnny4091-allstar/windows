@@ -1,10 +1,11 @@
-// The owner's page: make licence keys, turn them off and on, see the free trials, set the price.
+// The owner's page: make licence keys, turn them off and on, see what was sold and the free trials, open the shop and set the price.
 {
   const $ = (s, e = document) => e.querySelector(s), app = $('#app'), ask = $('#ask');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const logo = '<a class="logo" href="/"><img src="/icon.svg" alt="">upario</a>';
   const day = s => new Date(s).toLocaleDateString([], {year: 'numeric', month: 'short', day: 'numeric'});
-  const S = {tab: 'keys', find: '', show: 'all', keys: [], trials: null, shop: {price: '', url: '', trial: 14}, made: null, state: '', sample: false};
+  const money = (c, cur) => new Intl.NumberFormat('en-US', {style: 'currency', currency: (cur || 'usd').toUpperCase(), minimumFractionDigits: c % 100 ? 2 : 0}).format(c / 100);
+  const S = {tab: 'keys', find: '', show: 'all', keys: [], trials: null, orders: null, shop: {price: '', url: '', trial: 14}, sale: {}, made: null, state: '', sample: false};
   class Oops extends Error { constructor(m, status) { super(m); this.status = status; } }
 
   /* ---------- the real service, and one with sample keys that lives only in this page ---------- */
@@ -24,7 +25,8 @@
   const sample = (() => {
     const list = [['Order 1007, Dana Reyes', 1, 1], ['Order 1006, Harbor Dental, 6 PCs', 1, 2], ['Order 1005, refunded', 0, 5], ['Order 1004, Theo Lindqvist', 1, 9], ['Order 1003, Fernhill Coffee', 1, 16], ['Order 1002, Priya Nair', 1, 23], ['My own PCs', 1, 40]]
       .map(([who, on, ago], i) => ({id: String(i), tail: newKey().slice(-5), who, on: !!on, pc: ['Dell XPS 13', 'HP ProDesk 400', '', 'Custom desktop', '', 'ThinkPad T14', 'HP Z2 Tower'][i], code: 'UP-42QX-9HVD-K7T' + 'M3AXPR8'[i], tries: i === 1 ? 2 : 0, since: new Date(Date.now() - ago * 864e5).toISOString(), at: new Date(Date.now() - ago * 864e5).toISOString()}));
-    let shop = {price: '$29', url: 'https://example.com/buy', trial: 14};
+    let shop = {price: '$60', url: 'https://example.com/buy/', trial: 14}, sale = {cents: 6000, three: 5400, ten: 4800, cur: 'usd', mail: 'help@example.com', open: true, free: false, mode: 'live', hook: true, token: true, file: {version: '0.9.0', size: 1163000000}};
+    const orders = [['Dana Reyes', 1, 0.1], ['Harbor School', 10, 0.3], ['Milo Tan', 1, 1.2], ['Fernhill Studio', 3, 1.4], ['Ines Kov', 1, 2.1], ['Theo Lindqvist', 1, 4.3], ['Priya Nair', 2, 5.2], ['Marlow Heating', 1, 9]].map(([who, n, ago], i) => ({order: 'sample' + i, name: `${1024 + i * 733}-${'ABCDEFGH'[i]}7K2`, who, mail: who.toLowerCase().replace(' ', '.') + '@example.com', n, cents: n * (n >= 10 ? 4800 : n >= 3 ? 5400 : 6000), back: i === 6 ? 12000 : 0, state: i === 6 ? 'back' : 'paid', fight: false, live: true, cur: 'usd', at: new Date(Date.now() - ago * 864e5).toISOString(), ids: Array.from({length: n}, (_, k) => k < n * .6 ? String([0, 1, 3, 5, 6, 0, 1][k % 7]) : 'x')}));
     const trials = [['Office 2', 'UP-3XJR-8QCA-W2ME', 1], ['Kitchen PC', 'UP-7GMC-2PWE-X4RA', 4], ['Dell XPS 13', 'UP-42QX-9HVD-K7TM', 6], ['Lenovo Yoga 7', 'UP-K9TD-5HNB-6VYF', 11], ['ThinkPad X230', 'UP-R6VB-4TKP-9DGH', 39]].map(([name, code, ago], i) => ({id: 't' + i, name, code, at: new Date(Date.now() - ago * 864e5).toISOString(), ends: new Date(Date.now() + (14 - ago) * 864e5 - 36e5).toISOString()}));
     return async (what, b) => {
       if (what === 'make') { const made = Array.from({length: b.count}, newKey); for (const k of made) list.unshift({id: await print(k), tail: k.slice(-5), who: b.who.trim(), on: true, at: new Date().toISOString()}); return {made: made.map(k => k.match(/.{5}/g).join('-')), keys: [...list], sent: 'off'}; }
@@ -32,8 +34,11 @@
       if (what === 'free') { Object.assign(list.find(k => k.id === b.id), {pc: '', tries: 0}); return {keys: [...list]}; }
       if (what === 'trials') return {trials: [...trials]};
       if (what === 'more') { const t = trials.find(t => t.id === b.id); t.ends = new Date(Math.max(Date.now(), Date.parse(t.ends)) + 14 * 864e5).toISOString(); return {trials: [...trials]}; }
-      if (what === 'shop') return {shop: shop = {...b}, sent: 'off'};
-      return {keys: [...list], shop};
+      if (what === 'shop') { sale = {...sale, cents: b.one * 100, three: b.three * 100, ten: b.ten * 100, cur: b.cur, mail: b.mail, free: b.free}; return {shop: shop = {...shop, price: money(sale.cents, b.cur), trial: b.trial}, sale, sent: 'off'}; }
+      if (what === 'open') return {shop, sale: sale = {...sale, open: b.on}, sent: 'off'};
+      if (what === 'orders') return {orders: [...orders]};
+      if (what === 'back') { const o = orders.find(o => o.order === b.order); Object.assign(o, {state: 'back', back: o.cents}); return {orders: [...orders], keys: [...list]}; }
+      return {keys: [...list], shop, sale};
     };
   })();
   const call = (...a) => (S.sample ? sample : real)(...a);
@@ -81,7 +86,7 @@
     app.innerHTML = `<div class="gate"><div class="art">${logo}</div><div class="box"><h1>Upario admin</h1><p>This page is not switched on yet. It needs your password first, so nobody else can make keys.</p><button class="btn p" id="look">Look around with sample keys</button><p class="hint">Sample keys are made up. They stay on this page and do not work on a computer.</p></div></div>`;
     $('#look').onclick = () => { S.sample = true; open(); };
   };
-  const open = async () => { const d = await call('keys'); S.keys = d.keys; S.shop = d.shop; main(); S.sample ? state('sample') : follow(); };
+  const open = async () => { const d = await call('keys'); S.keys = d.keys; S.shop = d.shop; S.sale = d.sale; main(); S.sample ? state('sample') : follow(); };
 
   const rows = async () => {
     const q = S.find.trim().toLowerCase(), k = tidy(S.find), whole = k.length === 25 ? await print(k) : '';
@@ -100,7 +105,7 @@
   };
   const main = () => {
     app.dataset.at = 'main';
-    app.innerHTML = `<div class="frame"><header class="side">${logo}<nav aria-label="Admin"><button data-tab="keys">License keys</button><button data-tab="trials">Free trials</button><button data-tab="shop">Price and trial</button></nav><button class="leave">${S.sample ? 'Close samples' : 'Sign out'}</button></header><main></main></div>`;
+    app.innerHTML = `<div class="frame"><header class="side">${logo}<nav aria-label="Admin"><button data-tab="keys">Keys</button><button data-tab="sales">Sales</button><button data-tab="trials">Trials</button><button data-tab="shop">Shop</button></nav><button class="leave">${S.sample ? 'Close samples' : 'Sign out'}</button></header><main></main></div>`;
     $('.leave').onclick = async () => { if (S.made && !confirmLeave()) return; if (!S.sample) await real('out', {}).catch(() => {}); location.reload(); };
     app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; tab(); });
     tab();
@@ -135,11 +140,39 @@
       l.onclick = async e => { const b = e.target.closest('.more'); if (!b) return; try { const d = await run(b, () => call('more', {id: b.closest('li').dataset.id})); if (!d) return; S.trials = d.trials; if (l.isConnected) show(); toast('14 more days. The computer notices within 6 hours.'); } catch (x) { toast(x.message); } };
       if (S.trials) show();
       run(null, () => call('trials')).then(d => { if (!d) return; S.trials = d.trials; if (l.isConnected) show(); }).catch(e => { if (l.isConnected) $('#count').textContent = e.message; });
+    } else if (S.tab === 'sales') {
+      m.innerHTML = `${top('Sales')}<section class="card sold"></section>`;
+      const box = $('.sold'), show = () => {
+        const cur = S.sale.cur, real = S.orders.filter(o => o.live && o.cur === cur), key = d => new Date(d).toDateString(), days = Array.from({length: 7}, (_, i) => new Date(Date.now() - (6 - i) * 864e5)), sum = days.map(d => real.filter(o => key(o.at) === key(d)).reduce((n, o) => n + o.cents - o.back, 0)), most = Math.max(...sum, 1), week = sum.reduce((a, b) => a + b, 0), used = new Map(S.keys.filter(k => k.pc).map(k => [k.id, 1]));
+        box.innerHTML = S.orders.length ? `<div class="week"><div><b>${money(week, cur)}</b><span class="soft">sold in the last 7 days</span></div><ol aria-label="Sales by day">${days.map((d, i) => `<li ${sum[i] ? '' : 'class="nil"'}><em>${sum[i] ? money(sum[i], cur) : ''}</em><i></i><span>${d.toLocaleDateString('en-US', {weekday: 'short'})}</span></li>`).join('')}</ol></div>
+          <ul class="list orders">${S.orders.map(o => {const n = o.ids.filter(i => used.has(i)).length; return `<li data-order="${esc(o.order)}" class="${o.state === 'back' ? 'off' : ''}"><span class="pc"><b>${esc(o.who || o.mail || 'No name')}</b><small class="soft">${esc(o.mail)}</small></span><span class="pc"><span>${esc(day(o.at))}</span><small class="soft">Order ${esc(o.name)}</small></span><span class="pc"><b class="sum">${esc(money(o.cents, o.cur))}</b><small class="${o.fight ? 'err' : 'soft'}">${!o.live ? 'Test money. ' : ''}${o.fight ? 'The bank disputes this. See Stripe.' : o.state === 'back' ? 'Paid back' : o.back ? `${esc(money(o.back, o.cur))} paid back` : `${n} of ${o.n} in use`}</small></span>${S.sample ? '<span class="see"></span>' : `<a class="btn s see" target="_blank" rel="noopener" href="/buy/?order=${encodeURIComponent(o.order)}">Their page</a>`}${o.state === 'back' ? '<span class="back"></span>' : '<button class="btn s back">Pay back</button>'}</li>`;}).join('')}</ul>` : `<h2>Nothing sold yet</h2><p class="soft">Orders show up here the moment somebody pays.${S.sale.open ? '' : ' First open your shop.'}</p>${S.sale.open ? '' : '<div class="row"><button class="btn p" id="toshop">Open the shop</button></div>'}`;
+        box.querySelectorAll('.week i').forEach((e, i) => e.style.height = Math.max(0, sum[i]) / most * 100 + '%');
+        const t = $('#toshop'); if (t) t.onclick = () => { S.tab = 'shop'; tab(); };
+      };
+      box.onclick = e => {
+        const b = e.target.closest('.back'), o = b?.matches('button') && S.orders.find(o => o.order === b.closest('li').dataset.order); if (!o) return;
+        dialog(`<h2>Pay back ${esc(money(o.cents - o.back, o.cur))}?</h2><p>${esc(o.who || o.mail)} gets the money back in a few days, and ${o.n === 1 ? 'the key stops' : `all ${o.n} keys stop`} working. Stripe keeps its fee. This cannot be undone.</p><div class="row"><button class="btn" type="button" value="no" autofocus>Cancel</button><button class="btn bad" value="yes">Pay back</button></div>`, async () => { try { const d = await run(b, () => call('back', {order: o.order})); if (!d) return; S.orders = d.orders; S.keys = d.keys; if (box.isConnected) show(); toast('Paid back'); follow('sent'); } catch (x) { toast(x.message); } });
+      };
+      if (S.orders) show(); else box.innerHTML = '<p class="soft">One moment…</p>';
+      run(null, () => call('orders')).then(d => { if (!d) return; S.orders = d.orders; if (box.isConnected) show(); }).catch(e => { if (box.isConnected) box.innerHTML = `<p class="err">${esc(e.message)}</p>`; });
     } else {
-      const s = S.shop;
-      m.innerHTML = `${top('Price and trial')}<section class="card shop"><form><label>Price<small>What buyers see on the website and on their computer, such as $29.</small><input name="price" maxlength="40" value="${esc(s.price)}" autocomplete="off"></label><label>Where people pay<small>The link to your payment page. Leave it empty to hide the Buy button.</small><input name="url" type="url" maxlength="500" placeholder="https://" value="${esc(s.url)}" autocomplete="off"></label><label>Free trial, in days<small>How long a new computer gets new versions without a key.</small><input name="trial" type="number" inputmode="numeric" min="0" max="365" required value="${esc(s.trial)}"></label><p class="err" role="alert" hidden></p><div><button class="btn p">Save</button></div></form></section>`;
-      const f = $('.shop form'), er = $('.err', f);
-      f.onsubmit = async e => { e.preventDefault(); er.hidden = true; try { const d = await run($('.btn', f), () => call('shop', {price: f.price.value, url: f.url.value, trial: Number(f.trial.value)})); if (!d) return; S.shop = d.shop; toast('Saved'); follow(d.sent); } catch (x) { er.textContent = x.message; er.hidden = false; } };
+      const s = S.shop, v = S.sale, test = v.mode === 'test', live = v.mode === 'live', amount = c => c ? String(c / 100) : '', guess = amount(v.cents) || (s.price.match(/^\D{0,3}(\d+(?:\.\d+)?)/) || [])[1] || '';
+      const step = (done, t, x) => `<li class="${done ? 'done' : ''}"><b>${t}</b>${x ? `<span class="soft">${x}</span>` : ''}</li>`, where = 'In Netlify, open the project upario, Environment variables, and add';
+      m.innerHTML = `${top('Shop')}<section class="card till"><div class="head"><h2>${v.open && live ? 'Your shop is open' : test && v.hook ? 'Ready to try with test money' : 'Your shop is closed'}</h2>${v.open && live ? '<a class="btn s" href="/buy/" target="_blank" rel="noopener">See it</a>' : ''}</div>
+        <ol>${step(live || test, live ? 'Stripe is connected' : test ? 'Stripe is connected, with test money' : 'Connect Stripe, which takes the payments', live || test ? (test ? `Only you can buy while you are signed in here. For real sales, put the live key in STRIPE_KEY.` : '') : `Open an account at stripe.com. ${where} STRIPE_KEY with the secret key from Stripe. Then deploy the website again.`)}
+        ${step(!!v.file, v.file ? `Buyers can download Upario ${esc(v.file.version)}` : 'Connect the download, so buyers can get Upario', v.file ? '' : v.token ? 'GitHub does not give the file. Look at DOWNLOAD_TOKEN again: it may be too old, or not for this repository.' : `On GitHub, make a fine-grained token for the repository windows that may only read Contents. ${where} DOWNLOAD_TOKEN with it. Then deploy again.`)}
+        ${step(v.cents > 0 && !!v.mail, v.cents > 0 && v.mail ? 'Price and email address are saved' : 'Save your price and an email address for questions')}</ol>
+        <p class="err" role="alert" hidden></p><div class="row">${v.open && live ? '<button class="btn" id="shut">Close the shop</button>' : `<button class="btn p" id="open" ${live || test ? '' : 'disabled'}>${test ? v.hook ? 'Get ready again' : 'Get ready to try it' : 'Open the shop'}</button>${test && v.hook ? '<a class="btn" href="/buy/" target="_blank" rel="noopener">Try buying a key</a>' : ''}`}</div></section>
+        <section class="card shop"><h2>Price and trial</h2><form><div class="three"><label>One computer<input name="one" type="number" inputmode="decimal" min="1" max="10000" step="0.01" value="${esc(guess)}"></label><label>Each, from 3<input name="three" type="number" inputmode="decimal" min="1" max="10000" step="0.01" value="${esc(amount(v.three))}"></label><label>Each, from 10<input name="ten" type="number" inputmode="decimal" min="1" max="10000" step="0.01" value="${esc(amount(v.ten))}"></label><label>Money<select name="cur">${[['usd', 'US dollar'], ['eur', 'Euro'], ['gbp', 'British pound'], ['cad', 'Canadian dollar'], ['aud', 'Australian dollar']].map(([k, t]) => `<option value="${k}" ${v.cur === k ? 'selected' : ''}>${t}</option>`).join('')}</select></label></div>
+        <label>Email address for questions<small>Buyers see it on the buying page.</small><input name="mail" type="email" maxlength="80" value="${esc(v.mail)}" autocomplete="off"></label>
+        <label>Free trial, in days<small>How long a new computer gets new versions without a key.</small><input name="trial" type="number" inputmode="numeric" min="0" max="365" required value="${esc(s.trial)}"></label>
+        <label class="tick"><input name="free" type="checkbox" ${v.free ? 'checked' : ''} ${v.file ? '' : 'disabled'}><span>Everyone may download Upario<small>For the free trial. The website then shows a download button.</small></span></label>
+        ${v.open ? '' : `<details ${s.url && !/\/buy\/$/.test(s.url) ? 'open' : ''}><summary>I sell somewhere else</summary><label>Link to that page<input name="url" type="url" maxlength="500" placeholder="https://" value="${esc(s.url)}" autocomplete="off"></label></details>`}
+        <p class="err" role="alert" hidden></p><div><button class="btn p">Save</button></div></form></section>`;
+      const f = $('.shop form'), er = $('.err', f), er2 = $('.till .err'), took = d => { S.shop = d.shop; S.sale = d.sale; tab(); follow(d.sent); };
+      f.onsubmit = async e => { e.preventDefault(); er.hidden = true; try { const d = await run($('.btn', f), () => call('shop', {one: f.one.value, three: f.three.value, ten: f.ten.value, cur: f.cur.value, mail: f.mail.value, free: f.free.checked, url: f.url?.value || '', trial: Number(f.trial.value)})); if (!d) return; took(d); toast('Saved'); } catch (x) { er.textContent = x.message; er.hidden = false; } };
+      const turn = on => async e => { er2.hidden = true; try { const d = await run(e.currentTarget, () => call('open', {on})); if (!d) return; took(d); toast(on ? test ? 'Ready. Try buying a key.' : 'Your shop is open' : 'Your shop is closed'); } catch (x) { er2.textContent = x.message; er2.hidden = false; } };
+      const o = $('#open'), c = $('#shut'); if (o) o.onclick = turn(true); if (c) c.onclick = turn(false);
     }
     state(S.state);
   };

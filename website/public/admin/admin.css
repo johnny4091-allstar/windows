@@ -3,11 +3,11 @@
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:400 17px/1.5 Outfit,system-ui,sans-serif}
 h1,h2,p,ul,ol{margin:0}ul{padding:0;list-style:none}h1,h2{line-height:1.15;letter-spacing:-.018em;font-weight:600}h1{font-size:32px}h2{font-size:22px}
-button,input{font:inherit;color:inherit}:focus-visible{outline:3px solid #ff8a4f;outline-offset:2px}
+button,input,select{font:inherit;color:inherit}:focus-visible{outline:3px solid #ff8a4f;outline-offset:2px}
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 18px;border:0;border-radius:13px;background:var(--tint);color:var(--ink);font-weight:600;cursor:pointer;text-decoration:none;white-space:nowrap}.btn.p{background:var(--blue);color:var(--on)}.btn.bad{background:var(--bad);color:var(--on)}.btn:hover{filter:brightness(1.05)}.btn:disabled{opacity:.55;cursor:default}
 .btn.s{min-height:40px;padding:0 14px;font-size:16px}
 label{display:grid;gap:6px;font-weight:600}label small,.hint{font-weight:400;color:var(--soft);font-size:15px}
-input{min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--field);width:100%;font-weight:400}input[type=number]{appearance:textfield}
+input,select{min-height:48px;padding:0 14px;border:1px solid var(--line);border-radius:12px;background:var(--field);width:100%;font-weight:400}input[type=number]{appearance:textfield}
 .err{color:var(--bad);font-weight:500}.soft{color:var(--soft)}.wait{padding:60px 20px;text-align:center;color:var(--soft)}
 .logo{display:flex;align-items:center;gap:10px;font-weight:600;font-size:26px;letter-spacing:-.03em;color:#fff;text-decoration:none}.logo img{width:34px;height:34px;display:block}
 
@@ -46,3 +46,11 @@ dialog{border:0;border-radius:22px;padding:26px;width:min(440px,100% - 32px);bac
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 .list.trials li{grid-template-columns:minmax(0,1.150fr) minmax(0,1fr) 158px}.trials+p{margin:18px 0 0}@media(max-width:1180px){.list.trials li{grid-template-columns:minmax(0,1fr) auto}.list.trials .pc{grid-row:auto;grid-column:1}.list.trials .more{grid-column:2;grid-row:1/span 2;padding:0 12px}.list.trials li>span:last-child:empty{display:none}}
+.list.orders{margin-top:26px}.list.orders li{grid-template-columns:minmax(0,1.300fr) minmax(0,1fr) minmax(0,.900fr) auto 96px}.orders .see:empty,.orders .back:empty{min-width:0}
+.week{display:flex;flex-wrap:wrap;gap:20px 40px;justify-content:space-between;align-items:end}.week>div b{display:block;font-size:clamp(48px,7vw,68px);line-height:1;font-weight:600;letter-spacing:-.04em}
+.week ol{list-style:none;padding:0;display:flex;gap:10px;height:170px;flex:0 1 440px}.week li{flex:1;display:grid;grid-template-rows:22px minmax(0,1fr) 24px;justify-items:center;align-items:end}.week em{font:600 14px/1 Outfit,system-ui;font-style:normal;align-self:start;white-space:nowrap}.week i{width:min(24px,70%);background:var(--blue);border-radius:4px 4px 0 0;min-height:2px}.week .nil i{background:var(--line)}.week span{font-size:14.500px;color:var(--soft)}.week li span{align-self:end}
+.till ol{list-style:none;counter-reset:n;padding:0;margin:18px 0 20px;display:grid;gap:14px}.till li{counter-increment:n;display:grid;grid-template-columns:32px minmax(0,1fr);gap:2px 12px}.till li::before{content:counter(n);grid-row:span 2;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--tint);font-weight:600;font-size:16px}.till li.done::before{content:"\2713";background:var(--good);color:var(--panel)}.till li b{font-weight:600;padding-top:2px}.till li span{grid-column:2;font-size:16px}
+.till .row,.sold .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}.sold h2+p{margin-top:8px}.shop form{margin-top:18px}.three{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}.shop .tick{display:flex;gap:12px;align-items:flex-start}.tick input{width:24px;min-height:24px;height:24px;margin:2px 0 0;flex:none;accent-color:var(--blue)}.tick small{display:block}
+summary{cursor:pointer;font-weight:600;padding:8px 0}
+@media(max-width:1180px){.list.orders li{grid-template-columns:minmax(0,1fr) auto}.list.orders .pc{grid-row:auto;grid-column:1}.list.orders .see{grid-row:1;grid-column:2}.list.orders .back{grid-row:2;grid-column:2}}
+@media(max-width:860px){.side nav{gap:0}.side nav button{padding:0 4px;font-size:16px}.three{grid-template-columns:1fr 1fr}.week ol{gap:6px;flex:1 1 100%}}
