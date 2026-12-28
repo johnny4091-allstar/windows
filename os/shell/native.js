@@ -70,7 +70,9 @@ const desktop=()=>{back=child('desktop','Desktop','width=800,height=600','deskto
 desktopDoc=()=>back?.document;
 let papered='';
 /* The window of the desktop appears once its styles and its picture are there, so nothing white or empty is ever seen. */
-const painted=async d=>{for(let i=0;i<100&&[...d.querySelectorAll('link[rel=stylesheet]')].some(l=>!l.sheet);i++)await new Promise(r=>setTimeout(r,30));await Promise.all([...$('#paper',d).querySelectorAll('img')].map(i=>i.decode().catch(()=>{})));call('appear').catch(()=>{})};
+const painted=async d=>{for(let i=0;i<100&&[...d.querySelectorAll('link[rel=stylesheet]')].some(l=>!l.sheet);i++)await new Promise(r=>setTimeout(r,30));await Promise.all([...$('#paper',d).querySelectorAll('img')].map(i=>i.decode().catch(()=>{})));await call('appear').catch(()=>{});
+  /* Its window is on the screen now and shows the start-up picture. Two frames later this page is drawn as well. */
+  const v=d.defaultView,next=()=>new Promise(r=>v.requestAnimationFrame(r));await next();await next();await new Promise(r=>setTimeout(r,120));call('appear',true).catch(()=>{})};
 const FIXED=['setup','files','web','settings','store','games','bin'];
 onDesktop=()=>[...FIXED.filter(k=>k==='bin'||usable(k)),...S.icons.filter(k=>!FIXED.includes(k)&&(APPS[k]?usable(k):there(k)))];
 icons=()=>{if(!back)return;const d=back.document;dress(d);const p=paperNow();if(p!==papered){$('#paper',d).innerHTML=scene(p);if(!papered)painted(d);papered=p}

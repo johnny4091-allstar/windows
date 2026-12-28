@@ -270,7 +270,7 @@ class Shell(Gtk.Application):
             self.desktop.set_keep_below(True)
             self.fit()
             # Until the wallpaper is in it, the picture from the start-up stays. native.js says when, and this does not wait for ever.
-            GLib.timeout_add(6000, self.appear)
+            GLib.timeout_add(20000, self.appear)
             return view
         app = name[4:]
         # The page brings its own title a moment later.
@@ -399,10 +399,34 @@ class Shell(Gtk.Application):
         {"show": lambda: w.activate(t), "min": w.minimize, "close": lambda: w.close(t)}[what]()
         return True
 
-    def appear(self):
-        if self.desktop and not self.desktop.get_visible():
+    def appear(self, ready=False):
+        """The desktop comes in two steps. A page only draws once its window is there and is white until then, so at first the window shows the start-up picture."""
+        if not self.desktop.get_visible():
+            view, size = self.desktop.get_child(), (0, 0)
+            self.cover = pic = None
+            try:
+                self.cover = GdkPixbuf.Pixbuf.new_from_file("/usr/share/backgrounds/updraft/current.jpg")
+            except GLib.Error:
+                pass
+
+            def draw(w, cr):
+                nonlocal pic, size
+                if not self.cover:
+                    return False
+                a = w.get_allocation()
+                if size != (a.width, a.height):  # filled from edge to edge, the way backdrop does it
+                    size, k = (a.width, a.height), max(a.width / self.cover.get_width(), a.height / self.cover.get_height())
+                    pic = self.cover.scale_simple(max(a.width, round(self.cover.get_width() * k)), max(a.height, round(self.cover.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
+                Gdk.cairo_set_source_pixbuf(cr, pic, a.width - pic.get_width(), (a.height - pic.get_height()) // 2)
+                cr.paint()
+                return False
+            view.connect_after("draw", draw)
             self.desktop.show_all()
             self.fit()
+            GLib.timeout_add(20000, self.appear, True)
+        if ready and self.cover:
+            self.cover = None
+            self.desktop.get_child().queue_draw()
         return False
 
     def raise_app(self, app, minimise=False):
