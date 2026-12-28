@@ -130,6 +130,7 @@ m = importlib.util.module_from_spec(importlib.util.spec_from_loader("mover", l))
 l.exec_module(m)
 m.HOME, m.STATE, m.STAGE, m.MARKS = T / "home4", T / "home4/s", T / "home4/s/moving", T / "home4/s/b.json"
 m.HOME.mkdir()
+os.environ["HOME"] = str(m.HOME)  # xdg-user-dir looks here, and would find the real folders otherwise
 told = []
 m.say = lambda **x: told.append(x)
 real = m.digest
