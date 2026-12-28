@@ -99,6 +99,23 @@ try {
   await post('free', {id: early}); ok('but only once', (await act({do: 'claim', id: early, ...B})).state === 'again');
   const rush = await Promise.all(Array.from({length: 8}, (_, i) => act({do: 'lock', key: K[2], ...pc('r' + i)}))); ok('eight at the same moment, one gets it', rush.filter(r => r.state === 'ok').length === 1 && rush.every(r => ['ok', 'other', 'busy'].includes(r.state)));
   const thin = {...A, parts: ['', '', A.parts[2], A.parts[3]]}; ok('a computer that tells less', (await act({do: 'lock', key: K[3], ...thin})).state === 'ok' && (await act({do: 'lock', key: K[3], ...B})).state === 'other');
+  // One free trial for each computer. Price and trial say 30 days by now.
+  const D30 = 30 * 864e5, days = r => Math.round((Date.parse(r.ends) - Date.now()) / 864e5), T = pc('t'), seen = async () => (await get('/api/admin/trials'))[1].trials;
+  let tr = await act({do: 'trial', ...T}); const its = tr.id; ok('a trial starts now', tr.state === 'trial' && days(tr) === 30 && Date.parse(tr.ends) - Date.parse(tr.start) === D30 && tr.parts.join() === T.parts.join());
+  t = await act({do: 'trial', ...T, name: 'installed again'}); ok('installing again does not start a new one', t.id === its && t.start === tr.start && t.ends === tr.ends);
+  t = await act({do: 'trial', ...T, parts: T.parts.map((x, i) => i === 2 ? '' : x)}); ok('the install disc does not know the disk, and finds it', t.id === its && t.parts.join() === T.parts.join());
+  t = await act({do: 'trial', ...T, parts: T.parts.map((x, i) => i === 2 ? part('disk 2') : x)}); ok('nor does a new disk', t.id === its && t.parts[2] === part('disk 2'));
+  t = await act({do: 'trial', ...T, parts: T.parts.map((x, i) => i === 2 ? part('disk 2') : i === 3 ? part('card 2') : x)}); ok('or later a new network card', t.id === its);
+  t = await act({do: 'trial', ...pc('y'), parts: [T.parts[0], ...pc('y').parts.slice(1)]}); ok('one part in common is another computer', t.id !== its && days(t) === 30);
+  t = await act({do: 'trial', ...pc('v'), since: Date.now() - 20 * 864e5}); ok('one from before goes on where it was', days(t) === 10); ok('and only once', days(await act({do: 'trial', ...pc('v'), since: Date.now() - 1000})) === 10);
+  for (const [i, since] of [Date.now() + 9e8, 5, 'x', -1, null, 1e30].entries()) ok('a strange start, ' + since, days(await act({do: 'trial', ...pc('w' + i), since})) === 30);
+  t = await Promise.all(Array.from({length: 6}, () => act({do: 'trial', ...pc('q')}))); ok('six at the same moment', t.every(r => r.state === 'busy' || r.state === 'trial' && days(r) === 30)); await act({do: 'trial', ...pc('q')}); ok('leave one trial', (await seen()).filter(x => x.code === pc('q').code).length === 1);
+  d = await seen(); ok('the owner sees them, without the marks', d.length >= 5 && d.find(x => x.id === its).code === T.code && !JSON.stringify(d).includes(T.parts[0]) && d.every(x => !x.parts));
+  [st, d] = await post('more', {id: its}); ok('14 more days', st === 200 && days(d.trials.find(x => x.id === its)) === 44 && days(await act({do: 'trial', ...T, parts: T.parts.map((x, i) => i === 2 ? part('disk 2') : x)})) === 44);
+  t = await act({do: 'trial', ...pc('z'), since: Date.now() - 200 * 864e5}); ok('one that is over', days(t) < 0); await post('more', {id: t.id}); ok('gets 14 from today', days(await act({do: 'trial', ...pc('z')})) === 14);
+  ok('no such trial', (await post('more', {id: 'x'}))[0] === 404 && (await post('more', {id: 'a'.repeat(16)}))[0] === 404 && (await post('more', {}))[0] === 404);
+  { const mine = jar; jar = ''; ok('trials need sign-in', (await get('/api/admin/trials'))[0] === 401 && (await post('more', {id: its}))[0] === 401); jar = mine; }
+  ok('a trial is no key', (await act({do: 'check', ...tr.ticket, ...T})).state === 'http 400' && (await act({do: 'free', ...tr.ticket, ...T})).state === 'http 400');
   for (const b of [{parts: []}, {parts: ['', '', '', '']}, {parts: A.parts.map(() => 'x')}, {code: '<b>'}, {nonce: 'short'}, {do: 'nothing'}, {key: 'abc'}, {key: {}}]) ok('nonsense', (await act({do: 'lock', key: K[1], ...A, ...b})).state === 'http 400'); ok('too long', (await act({do: 'lock', key: K[1], ...A, x: 'x'.repeat(6000)})).state === 'http 400');
   ok('the secret stays inside', !JSON.stringify([await pub(), (await get('/api/admin/keys'))[1]]).includes('secret') && (await act({do: 'lock', key: K[1], ...A, name: ' <i>PC</i>\n'})).state === 'ok' && (await row(K[1])).pc === '<i>PC</i>');
   // The update site takes the list from here, and keeps what it has when there is no answer or a wrong one.

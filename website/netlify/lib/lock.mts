@@ -1,7 +1,7 @@
 // One key, one computer. A key locks itself to the first computer it is typed into, and every answer is signed, so a computer can tell that it came from here.
 // A computer sends four scrambled marks: of its main board, start-up chip, disk and network chip. Three of the four must still match, so a new disk changes nothing.
 import {createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify} from 'node:crypto';
-import {find, store, tidyWho} from './keys.mts';
+import {find, shop, store, tidyWho} from './keys.mts';
 
 export type Seat = {seat: string; parts: string[]; name: string; code: string; at: string; seen: string; tries: string[]}; // without a seat the key is free
 type Ask = {parts: string[]; name: string; code: string; nonce: string};
@@ -69,6 +69,52 @@ export async function free(id: string, who?: string) {
   return false;
 }
 export const freed = (nonce: string, id: string) => answer('free', nonce, {id});
+
+// One free trial for each computer, also after Upario was installed again. A computer sends the same four marks, scrambled for trials only.
+// Every mark leads to the trials that had it, so a computer is found without reading them all.
+export type Trial = {id: string; parts: string[]; name: string; code: string; at: string; ends: string; seen: string};
+const DAY = 864e5, stamp = (t: number) => new Date(t).toISOString().slice(0, 19) + 'Z';
+const trialAt = async (id: string) => await store().getWithMetadata('trial/' + id, {type: 'json'}) as {data: Trial; etag?: string} | null;
+// When several were started at the same moment, the first one counts.
+const early = (a: {at: string; id: string}, b: {at: string; id: string}) => a.at + a.id < b.at + b.id ? -1 : 1;
+async function trialOf(parts: string[]) {
+  const s = store(), hits: Record<string, number> = {};
+  await Promise.all(parts.map(async (p, i) => {if (p) for (const b of (await s.list({prefix: `mark/${i}${p}/`})).blobs) {const id = b.key.split('/')[2]; hits[id] = (hits[id] || 0) + 1;}}));
+  const near = Object.entries(hits).sort((a, b) => b[1] - a[1]).slice(0, 20), all = await Promise.all(near.map(([id]) => trialAt(id)));
+  return all.filter(t => t && same(t.data.parts, parts)).sort((a, b) => early(a!.data, b!.data))[0] || null;
+}
+const leadTo = (id: string, parts: string[]) => Promise.all(parts.map((p, i) => p && store().set(`mark/${i}${p}/${id}`, 'x')));
+export async function trial(a: Ask, since: unknown) {
+  for (let i = 0; i < 6; i++) {
+    const old = await trialOf(a.parts), t = Date.now();
+    if (!old) {
+      // A computer that began its trial before trials were written down here says when, and that can only make it shorter.
+      const was = typeof since === 'number' && since > t - 400 * DAY && since < t ? since : t, id = randomBytes(12).toString('base64url');
+      await store().setJSON('trial/' + id, {id, parts: a.parts, name: a.name, code: a.code, at: stamp(was), ends: stamp(was + (await shop()).trial * DAY), seen: now()} satisfies Trial, {onlyIfNew: true});
+      await leadTo(id, a.parts);
+      continue; // a second look, in case two came at once
+    }
+    // The install disc cannot see which disk is the computer's own, so a mark that is missing now keeps its old value.
+    const parts = a.parts.map((p, i) => p || old.data.parts[i]), d = {...old.data, parts, name: a.name, code: a.code, seen: now()};
+    await leadTo(d.id, parts.map((p, i) => p === old.data.parts[i] ? '' : p));
+    if (!(await store().setJSON('trial/' + d.id, d, {onlyIfMatch: old.etag!})).modified) continue;
+    return answer('trial', a.nonce, {id: d.id, start: d.at, ends: d.ends, parts: d.parts});
+  }
+  return answer('busy', a.nonce);
+}
+export async function more(id: string, days: number) {
+  for (let i = 0; i < 6; i++) {
+    const old = await trialAt(id); if (!old) return false;
+    if ((await store().setJSON('trial/' + id, {...old.data, ends: stamp(Math.max(Date.now(), Date.parse(old.data.ends)) + days * DAY)}, {onlyIfMatch: old.etag!})).modified) return true;
+  }
+  return false;
+}
+export async function trials(): Promise<Omit<Trial, 'parts'>[]> {
+  const s = store(), {blobs} = await s.list({prefix: 'trial/'}), out: Omit<Trial, 'parts'>[] = [];
+  for (let i = 0; i < blobs.length; i += 40) for (const d of await Promise.all(blobs.slice(i, i + 40).map(b => s.get(b.key, {type: 'json'}) as Promise<Trial | null>))) if (d) {const {parts, ...t} = d; out.push(t);}
+  out.sort(early);
+  return out.filter((t, i) => out.findIndex(o => o.code === t.code) === i).reverse();
+}
 
 export function readAsk(b: Record<string, unknown>): Ask | null {
   const {parts, code, nonce} = b;

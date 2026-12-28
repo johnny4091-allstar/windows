@@ -5,9 +5,10 @@ export XDG_CONFIG_DIRS=/etc/xdg/updraft:/etc/xdg
 # Programs added from Flathub keep their menu entries in a folder of their own.
 export XDG_DATA_DIRS="${XDG_DATA_DIRS:-/usr/local/share:/usr/share}:/var/lib/flatpak/exports/share"
 export GTK_OVERLAY_SCROLLING=1 QT_QPA_PLATFORMTHEME=gtk3 MOZ_USE_XINPUT2=1
+# After signing in, the picture of the sign-in screen stays until the desktop is there. The install disc has no sign-in screen, so the same picture is put there first.
+xprop -root _XROOTPMAP_ID 2>/dev/null | grep -q "pixmap id" || /usr/lib/updraft/backdrop /usr/share/backgrounds/updraft/current.jpg || xsetroot -solid '#080e30'
 dbus-update-activation-environment --systemd --all 2>/dev/null
 xdg-user-dirs-update
-xsetroot -solid '#080e30'
 xfsettingsd &
 xfwm4 --replace &
 lxpolkit &
@@ -17,8 +18,8 @@ if [ -d /run/live/medium ]; then
 else
   light-locker --lock-on-suspend --late-locking &
 fi
-# "Install Upario" in the start-up menu, and Upario Setup, open the installer straight away.
-if [ -d /run/live/medium ] && grep -qw updraft.install /proc/cmdline; then (sleep 6; exec updraft-install) & fi
+# "Install Upario" in the start-up menu asks its questions before there is a desktop. "Look around first" goes on to it.
+if grep -qw updraft.install /proc/cmdline; then updraft-install; fi
 n=0
 while [ $n -lt 5 ]; do
   began=$(date +%s)

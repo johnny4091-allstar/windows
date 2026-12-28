@@ -20,7 +20,7 @@ from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, JavaScriptCore
 BASE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
 SHELL = BASE / "shell"
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB", "/usr/lib/updraft"))
-import backend, hardware, protect
+import backend, hardware, near, protect
 
 # Without a real graphics chip, plain drawing is both faster and safer than pretend 3D.
 SOFTWARE = bool(os.environ.get("UPDRAFT_SOFTWARE")) or not any(Path("/dev/dri").glob("renderD*"))
@@ -46,11 +46,16 @@ class Shell(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.pool = concurrent.futures.ThreadPoolExecutor(6)
         self.own, self.main, self.overlay, self.desktop, self.apps, self.nid = {}, None, None, None, {}, 0
-        self.watch = self.board = None
+        self.watch = self.board = self.near = None
+        self.film = self.asked = False
         for name in ("launcher", "quick", "screens"):
             a = Gio.SimpleAction.new(name, None)
             a.connect("activate", lambda _a, _p, n=name: self.tell(ev="toggle", what=n))
             self.add_action(a)
+        # Send to, in Files: /usr/lib/updraft/send hands the files over.
+        a = Gio.SimpleAction.new("share", GLib.VariantType.new("as"))
+        a.connect("activate", lambda _a, p: self.picked(p.unpack()))
+        self.add_action(a)
         # The special keys of the keyboard: updraft-session's shortcuts send them here, so the desktop can show what they did.
         a = Gio.SimpleAction.new("key", GLib.VariantType.new("s"))
         a.connect("activate", lambda _a, p: self.key(p.unpack()))
@@ -62,18 +67,7 @@ class Shell(Gtk.Application):
             return
         Gtk.Window.set_default_icon_name("updraft")
         self.hold()
-        data = Path(GLib.get_user_data_dir()) / "updraft"
-        self.web = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(base_data_directory=str(data), base_cache_directory=str(Path(GLib.get_user_cache_dir()) / "updraft")))
-        self.web.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
-        self.web.register_uri_scheme("updraft", self.serve)
-        sec = self.web.get_security_manager()
-        sec.register_uri_scheme_as_secure("updraft")
-        sec.register_uri_scheme_as_cors_enabled("updraft")
-        ucm = WebKit2.UserContentManager()
-        ucm.connect("script-message-with-reply-received::updraft", self.on_message)
-        ucm.register_script_message_handler_with_reply("updraft", None)
-        self.main = WebKit2.WebView(web_context=self.web, user_content_manager=ucm)
-        self.prepare(self.main)
+        self.page()
         self.overlay = self.window(Gdk.WindowTypeHint.DOCK, "Upario", self.main)
         self.overlay.set_keep_above(True)
         self.overlay.connect("key-press-event", lambda _w, e: e.keyval == Gdk.KEY_Escape and self.tell(ev="toggle", what="none") and False)
@@ -91,9 +85,25 @@ class Shell(Gtk.Application):
         GLib.idle_add(self.watch_windows)
         self.watch = hardware.Watch(self.tell, self.pool.submit, self.awake)
         protect.Watch(lambda m: GLib.idle_add(lambda: self.tell(ev="guard", m=m) and False)).start()
+        self.near = near.Share(lambda m: GLib.idle_add(lambda: self.tell(ev="share", m=m) and False))
         # Keep the monitor: without a reference it is thrown away at once and new programs never show up.
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
+
+    def page(self):
+        """The one web page of this program, and its line to the system."""
+        data = Path(GLib.get_user_data_dir()) / "updraft"
+        self.web = WebKit2.WebContext.new_with_website_data_manager(WebKit2.WebsiteDataManager(base_data_directory=str(data), base_cache_directory=str(Path(GLib.get_user_cache_dir()) / "updraft")))
+        self.web.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
+        self.web.register_uri_scheme("updraft", self.serve)
+        sec = self.web.get_security_manager()
+        sec.register_uri_scheme_as_secure("updraft")
+        sec.register_uri_scheme_as_cors_enabled("updraft")
+        ucm = WebKit2.UserContentManager()
+        ucm.connect("script-message-with-reply-received::updraft", self.on_message)
+        ucm.register_script_message_handler_with_reply("updraft", None)
+        self.main = WebKit2.WebView(web_context=self.web, user_content_manager=ucm)
+        self.prepare(self.main)
 
     def full_redraws(self):
         """Without 3D, a small repaint of a see-through page loses everything around it, so ask the page to repaint whole.
@@ -185,6 +195,8 @@ class Shell(Gtk.Application):
 
     def focus(self, on):
         """Keyboard input for the launcher and the lock-style panels."""
+        self.asked = bool(on)
+        self.overlay.set_keep_above(self.asked or not self.film)
         win = self.overlay.get_window()
         seat = Gdk.Display.get_default().get_default_seat()
         if on:
@@ -259,7 +271,9 @@ class Shell(Gtk.Application):
             view.connect("ready-to-show", lambda *_: (self.desktop.show_all(), self.fit()))
             return view
         app = name[4:]
-        w = Gtk.Window(title=app)
+        # The page brings its own title a moment later.
+        title = {"store": "App Depot", "guard": "Protection", "view": "Pictures", "calc": "Calculator", "term": "Terminal", "desk": "Control Desk"}.get(app, app.capitalize())
+        w = Gtk.Window(title=title)
         w.set_wmclass("updraft-" + app, "Updraft-" + app)
         w.set_icon_name("updraft-" + app)
         w.add(view)
@@ -268,7 +282,7 @@ class Shell(Gtk.Application):
         w.connect("notify::is-active", lambda *_: self.tell(ev="focus", id=app, on=w.is_active()))
         w.connect("window-state-event", lambda _w, e: self.tell(ev="state", id=app, min=bool(e.new_window_state & Gdk.WindowState.ICONIFIED)) and False)
         w.connect("destroy", lambda *_: self.own.pop(app, None))
-        view.connect("notify::title", lambda *_: w.set_title(view.get_title() or app))
+        view.connect("notify::title", lambda *_: w.set_title(view.get_title() or title))
         view.connect("close", lambda *_: w.destroy())
 
         def show(*_):
@@ -359,6 +373,9 @@ class Shell(Gtk.Application):
                     continue
                 out.append({"xid": w.get_xid(), "name": w.get_name(), "app": self.app_of(w), "active": w == active, "min": w.is_minimized()})
             self.tell(ev="windows", list=out)
+            # A film or a game on the whole screen belongs in front of the taskbar.
+            self.film = bool(active and active.is_fullscreen() and not active.is_minimized() and active.get_pid() != me)
+            self.overlay.set_keep_above(self.asked or not self.film)
             return False
 
         def opened(_s, w):
@@ -427,6 +444,41 @@ class Shell(Gtk.Application):
                     break
         return [{"path": p, "name": os.path.basename(p), "dir": os.path.isdir(p), "kind": Gio.content_type_guess(p, None)[0]} for p in out[:6]]
 
+    def picked(self, paths):
+        self.tell(ev="share", m={"ev": "picked", "list": [{"path": p, "name": os.path.basename(p.rstrip("/")) or p, "dir": os.path.isdir(p)} for p in paths[:500] if os.path.exists(p)]})
+
+    def pick_files(self):
+        """Any files, for a phone. The answer comes back as an event."""
+        w = self.own.get("share")
+        d = Gtk.FileChooserDialog(title="Choose files to send", transient_for=w, modal=True, action=Gtk.FileChooserAction.OPEN, select_multiple=True, local_only=True)
+        d.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Choose", Gtk.ResponseType.ACCEPT)
+        d.set_default_response(Gtk.ResponseType.ACCEPT)
+        d.set_current_folder(getattr(self, "picked_from", None) or str(Path.home()))
+
+        def done(_d, r):
+            l = d.get_filenames() if r == Gtk.ResponseType.ACCEPT else []
+            self.picked_from = d.get_current_folder() if l else None
+            d.destroy()
+            self.picked(l)
+        d.connect("response", done)
+        d.show()
+        # By itself it would be as tall as the screen, with its buttons behind the taskbar.
+        a, foot = self.area, self.room if self.side == "bottom" else 0
+        w, h = min(900, a.width - 40), min(580, a.height - foot - 60)
+        d.resize(w, h)
+        d.move(a.x + (a.width - w) // 2, a.y + (a.height - foot - h) // 2)
+        d.present_with_time(GdkX11.x11_get_server_time(self.overlay.get_window()))
+
+    def clip(self, text):
+        c = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+        c.set_text(text, -1)
+        c.store()
+
+    def link(self, uri):
+        if not re.fullmatch(r"https://[^\s]{3,2000}", uri):
+            raise backend.Problem("That is not a safe link.")
+        Gio.AppInfo.launch_default_for_uri(uri, None)
+
     # ---------- notifications from other programs ----------
     def notifications(self):
         def call(_c, _s, _p, _i, method, params, inv):
@@ -460,7 +512,7 @@ class Shell(Gtk.Application):
     def awake(self):
         """True while something is going on that must not be cut short: an update, or a program that fills the screen."""
         w = self.screen.get_active_window() if hasattr(self, "screen") else None
-        return self.working > 0 or bool(w and w.is_fullscreen())
+        return self.working > 0 or bool(self.near and self.near.busy) or bool(w and w.is_fullscreen())
 
     def keyboard(self, on, show=False):
         """The keyboard on the screen, for every program. It comes up by itself when a text box is pressed."""
@@ -506,16 +558,17 @@ class Shell(Gtk.Application):
 # What the page may ask for. MAIN runs with the user interface, ASYNC in the background.
 MAIN = {
     "shape": Shell.shape, "focus": Shell.focus, "strut": Shell.strut, "raise": Shell.raise_app, "launch": Shell.launch, "open": Shell.open_path,
-    "window": Shell.window_op, "programs": Shell.programs,
+    "window": Shell.window_op, "programs": Shell.programs, "pick_files": Shell.pick_files, "clip": Shell.clip, "link": Shell.link,
     "lock": lambda s: backend.run("light-locker-command", "--lock") and None,
 }
 ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
-    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "recheck", "deactivate", "power")}
+    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "first", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in ("parts", "choose", "sound", "printers", "printer_add", "printer_drop", "printer_test", "forget_fingers")})
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(protect, n)) for n in ("guard", "vpn_file", "vpn_type", "vpn_code", "vpn_drop")})
 ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,
              finger=lambda s, on: hardware.Enrol.start(lambda **e: GLib.idle_add(lambda: s.tell(**e) and False)) if on else hardware.Enrol.stop(), finger_use=lambda s, where, on: hardware.finger_use(where, on))
+ASYNC.update(share=lambda s, op, *a: s.near.ask(op, *a), own_wifi=lambda s, on: near.own_wifi(on), own_wifi_can=lambda s: bool(near.card()))
 ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),
              password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
 

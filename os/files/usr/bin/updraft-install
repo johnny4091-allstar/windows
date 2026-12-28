@@ -1,3 +1,4 @@
 #!/bin/sh
-# pkexec refuses to start when its own parent has gone, so this stays running until the installer closes.
-pkexec /usr/bin/calamares
+# Upario's setup. It works only in the system that runs from the drive. If drawing fails, it tries once more without 3D.
+[ -d /run/live/medium ] || exit 0
+/usr/lib/updraft/setup || UPDRAFT_SOFTWARE=1 /usr/lib/updraft/setup

@@ -6,5 +6,5 @@ Exec=updraft-install
 Icon=updraft
 Terminal=false
 NoDisplay=true
-StartupWMClass=calamares
+StartupWMClass=updraft-setup
 Categories=System;

@@ -7,11 +7,13 @@ A Debian 13 system with the Upario desktop, built into one ISO, and a Windows pr
 1. Download `Upario-Setup.exe` on a Windows 10 or 11 PC and open it.
 2. Choose **Install on this computer** or **Make a USB stick**.
 
-**Install on this computer** needs no stick. The computer restarts into the Upario installer, which asks whether to replace Windows or keep it beside Upario.
+**Install on this computer** needs no stick. The computer restarts into Upario's setup.
 
-**Make a USB stick** is for another computer, or a new one with nothing on it. Plug the stick in, switch the computer on while tapping F12 (on some F9, F10, F11 or Esc), and choose the stick. The installer opens by itself.
+**Make a USB stick** is for another computer, or a new one with nothing on it. Plug the stick in, switch the computer on while tapping F12 (on some F9, F10, F11 or Esc), and choose the stick. The setup opens by itself.
 
-Replacing Windows deletes everything on that disk, so customers must copy their files elsewhere first. Setup asks them to confirm that.
+The setup asks eight questions: language, internet, licence, the person, what the computer is for, how it looks, what is safe and where to install. On a disk with Windows it can replace Windows or keep it. Nothing is written before the last question is answered.
+
+Replacing Windows deletes everything on that disk, so customers must copy their files elsewhere first. The setup asks them to confirm that.
 
 It needs a 64-bit Intel or AMD computer, 4 GB of memory (2 GB is enough with a stick) and a 16 GB disk. Secure Boot can stay on. Older computers without UEFI use the stick.
 
@@ -77,6 +79,14 @@ A buyer opens Settings, then Licence, and types the key in. It works once the ad
 
 What a key controls: new versions of Upario, once the trial is over. The computer, the files on it and security fixes keep working without one. One key works on one computer.
 
+### One free trial for each computer
+
+From version 0.8.0, the trial starts in the setup or in Settings, Licence, and is written down on the website under the ID of the computer. Installing Upario again, or changing its clock, does not start a new one.
+
+- It needs the internet once, at the start. Without it, the setup goes on and the trial can start later.
+- Your admin page shows how many computers are trying Upario, and can give one of them more days.
+- The website has to be deployed before 0.8.0 is released, because older versions of it do not know this question.
+
 ### How a key is locked
 
 From version 0.7.0, a key locks itself to the first computer it is typed on. That computer is recognised by four numbers: the serial number of its main board, the number of its start-up chip, the serial number of its disk and the hardware address (MAC) of its network chip.
@@ -130,6 +140,33 @@ Programs from Debian get security fixes by themselves. Programs from Flathub upd
 - **Not there:** signing in with a face, and swiping with three fingers. Debian has no ready program for either.
 - **After an update**, programs that a new version needs are fetched in the background by `updraft-parts.timer`. List new ones under `Recommends` in `stages/deb.sh` and in `packages.list`, not under `Depends`. Otherwise a freshly installed computer refuses the update.
 
+## The setup
+
+`shell/setup.html`, `setup.js` and `setup.css` are the questions, `shell/setup` is the window around them, and `shell/installer` does the work as administrator.
+
+- **Try it without a computer:** put the files of `shell` and `../preview` in one folder and open `setup.html` in a browser. It plays along. `?fail`, `?two`, `?locked` and `?none` show what happens with a broken disk, two disks, a disk locked by Windows and no disk.
+- **A whole disk** is divided, filled and made ready by Upario itself, in about a minute on a fast computer. **Next to Windows** and **Divide it myself** open Calamares for the disk only. The other answers are put in afterwards.
+- **Without internet**, or when a download breaks off, the chosen programs stay on a list in `/var/lib/updraft/later`. Upario adds them once it is online.
+- **The programs for each answer** are in `KITS` in `shell/installer` and again in `shell/setup.js`, with their sizes. Change both.
+- **When something goes wrong**, "Show details" shows the log, `/var/log/upario-setup.log`.
+- **Upario's own screens are in English only.** Firefox and most programs speak the chosen language. Typing Chinese, Japanese or Korean is not set up yet.
+- **Test it** with `node os/tests/setup.mjs` and `sudo python3 os/tests/installer.py`.
+
+## The start-up screen
+
+The sun rises as far as the computer has started, and ends as the wallpaper of the sign-in screen. `assets.mjs` draws the layers, and `files/usr/share/plymouth/themes/updraft/updraft.script` moves them. A locked disk asks for its password on it. The sign-in takes over the same screen (`minimum-vt` in `files/etc/lightdm`), and `shell/backdrop` puts the wallpaper there first, so the picture stays.
+
+The start menu stays hidden, unless there is another system such as Windows. Holding Shift, or pressing Esc, while the computer starts brings it up. The logo of the computer's maker comes first and cannot be replaced by software.
+
+## Sharing with a phone
+
+`shell/share` is the computer's side. Phones open a page from it, `phone.html`, so they need no app. `shell/near.py` makes the laptop's own Wi-Fi and speaks Quick Share, Android's way to send to devices nearby. The window is in `../preview/share.js`.
+
+- **Known phones only:** a phone scans a code once and gets a secret of its own. Every request is signed with it, and a code works for one phone and a short time.
+- **The connection is not encrypted beyond the Wi-Fi's own encryption**, because phones refuse pages with a certificate they do not know. Others on the same Wi-Fi cannot send or change anything, but someone who breaks into the Wi-Fi could watch.
+- **The firewall** opens one door for it, on home networks only. In public places the laptop's own Wi-Fi is the way.
+- **Test it** with `node os/tests/share.mjs`. It uses browsers that behave like an iPhone and an Android phone. It has not met a real phone yet.
+
 ## Firewall and VPN
 
 `shell/guard` is Upario's own firewall. It runs from before the first network connection and uses nftables, the filter inside Linux. Linux hands it the first packet of each new connection. It finds the app behind it and says yes or no, and everything after that stays inside Linux at full speed. A new connection waits about 2 ms for this.
@@ -167,6 +204,9 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `shell/backend.py` | What the desktop can ask of the computer: Wi-Fi, sound, battery, files |
 | `shell/hardware.py` | Finds the parts of the computer and changes their settings. See above |
 | `shell/guard`, `shell/netfilter.py`, `shell/protect.py` | The firewall and VPNs. See above |
+| `shell/setup*`, `shell/installer` | The questions on the install disc and the installation. See above |
+| `shell/share`, `shell/send`, `shell/near.py`, `shell/phone.*` | Sharing with a phone. See above |
+| `shell/backdrop` | Keeps the wallpaper on the screen until the desktop is there |
 | `shell/computer` | Works out the ID of the computer that a licence key is locked to |
 | `shell/helper`, `shell/part`, `shell/password` | The other parts that run as administrator: updates, App Depot, parts of the computer, changing your password |
 | `shell/wine` | Opens a Windows program with Wine, or asks which one |
@@ -178,7 +218,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `packages.list` | Everything installed from Debian |
 | `setup/` | Upario Setup, the Windows program customers download |
 | `stages/` | The build steps |
-| `tests/` | Made-up computers to test `hardware.py` with, and the checks for keys, the firewall and VPNs |
+| `tests/` | Made-up computers to test `hardware.py` with, and the checks for keys, the firewall and VPNs, the setup, the installer and sharing |
 
 ## The old name
 

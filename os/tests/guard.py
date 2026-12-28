@@ -91,6 +91,7 @@ if '--active' in a and a[0] != '-g':
 elif a[:4] == ['-t', '-f', 'UUID,TYPE,DBUS-PATH,NAME', 'connection']:
     for c in s['saved']: print(':'.join(map(esc, [c['uuid'], c['type'], '/c/' + c['uuid'], c['name']])))
 elif a[:2] == ['-g', 'IP4.DNS,IP6.DNS']: print(next((c.get('dns', '10.64.0.1') for c in s['active'] if c['uuid'] == a[-1]), ''))
+elif a[:2] == ['-g', '802-11-wireless.mode']: print(next((c.get('mode', 'infrastructure') for c in s['active'] if c['uuid'] == a[-1]), ''))
 elif a[0] == '-g': print(next((c.get('safe', '') for c in s['active'] if c['uuid'] == a[-1]), ''))
 elif 'connectivity' in a: print(s['online'])
 elif 'up' in a or 'down' in a:
@@ -114,6 +115,14 @@ HOMENET, CAFE, WG, OV, WORK = "11111111-home", "22222222-cafe", "33333333-wg", "
 wifi = lambda u, n, safe: {"uuid": u, "name": n, "type": "802-11-wireless", "dev": "pc0", "safe": "wpa-psk" if safe else ""}
 VPNS = [{"uuid": WG, "name": "My tunnel", "type": "wireguard", "server": "203.0.113.10:51820", "nets": ["0.0.0.0/0", "::/0"]}, {"uuid": OV, "name": "Company: A", "type": "vpn", "server": "198.51.100.7:1194:udp"}, {"uuid": WORK, "name": "Lab", "type": "wireguard", "server": "203.0.113.10:51821", "nets": ["10.9.0.0/24"]}]
 world = {"active": [wifi(HOMENET, "Harbour", True)], "saved": [wifi(HOMENET, "Harbour", True)] + VPNS, "online": "full"}
+
+
+def settled(desk, place):
+    """The firewall looks at the networks by itself. On a busy computer that takes a moment longer."""
+    end = time.time() + 10
+    while (s := desk.ask("state"))["place"] != place and time.time() < end:
+        time.sleep(.1)
+    return s
 
 
 def networks(**new):
@@ -216,7 +225,7 @@ def ping(src):
     return outside(f"import socket,struct;s=socket.socket(2,3,1);s.bind(('{src}',0));s.settimeout(.6);p=struct.pack('!BBHHH',8,0,0,7,1);s.sendto(struct.pack('!BBHHH',8,0,0xffff-sum(struct.unpack('!4H',p)),7,1),('192.168.50.2',0))\ntry:s.recv(99);print('yes')\nexcept OSError:print('no')")
 
 
-SERVE = "import socket,threading,time\nfor p in (3000,3001):\n s=socket.create_server(('0.0.0.0',p));threading.Thread(target=lambda s=s:[s.accept() for _ in iter(int,1)],daemon=True).start()\nu=socket.socket(2,2);u.bind(('0.0.0.0',3002))\nwhile 1:\n d,a=u.recvfrom(9);u.sendto(b'in',a)"
+SERVE = "import socket,threading,time\nfor p in (3000,3001,53317,53318):\n s=socket.create_server(('0.0.0.0',p));threading.Thread(target=lambda s=s:[s.accept() for _ in iter(int,1)],daemon=True).start()\nu=socket.socket(2,2);u.bind(('0.0.0.0',3002))\nwhile 1:\n d,a=u.recvfrom(9);u.sendto(b'in',a)"
 (apps / "myserver.py").write_text(SERVE)
 server = subprocess.Popen([sys.executable, str(apps / "myserver.py")], user=1000, group=1000, extra_groups=[], cwd="/")
 time.sleep(1)
@@ -346,6 +355,22 @@ def places():
     same("a new network with a password is asked about", (a and a["name"], knock(3000)), ("Grandma", "no"))
     same("it is home", (d.ask("answer", a["id"], "home"), knock(3000), d.ask("state")["place"]), (True, "in", "home"))
 
+    # Sharing with a phone: a door that is open at home only, and on the Wi-Fi this computer makes for a phone.
+    names = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    names.bind(("192.168.50.2", 53))
+    threading.Thread(target=lambda: [names.sendto(b"in", names.recvfrom(9)[1]) for _ in iter(int, 1)], daemon=True).start()
+    phones = lambda: (knock(53317), knock(53318), knock(53317, src=FAR))
+    same("sharing is closed until it is used", phones(), ("no", "no", "no"))
+    same("sharing at home", (d.ask("set", "share", True)["share"], phones()), (True, ("in", "in", "no")))
+    d.ask("set", "place", "pub")
+    same("sharing in a public place", phones(), ("no", "no", "no"))
+    asked = d.ask("state")["asks"]
+    networks(active=[{**wifi("77-own", "Upario own Wi-Fi", True), "mode": "ap"}])
+    s = settled(d, "none")
+    same("its own Wi-Fi is no place and no question", (s["place"], s["asks"] == asked, phones()[:2], knock(3000), knock(53, proto="udp")), ("none", True, ("in", "in"), "no", "in"))
+    d.ask("set", "share", False)
+    same("sharing switched off", (phones(), knock(53, proto="udp")), (("no", "no", "no"), "no"))
+
 
 def vpn():
     (root / "yes").touch()
@@ -427,7 +452,7 @@ def people():
     same("still closed after a crash, and apps still work", (knock(3001), knock(3000), got(go())), ("no", "in", "yes"))
     start()
     d = Desktop()
-    s = d.ask("state")
+    s = settled(d, "home")
     same("remembers", ({a["name"]: a["may"] for a in s["apps"]}.get("Fourth"), [x["p"] for x in s["doors"]], s["place"], got(go("Paint-1.2.AppImage"))), ("none", [3000], "home", "no"))
     same("off", (d.ask("set", "on", False)["on"], knock(3001), got(go("Paint-1.2.AppImage"))), (False, "in", "yes"))
     d.ask("set", "on", True)

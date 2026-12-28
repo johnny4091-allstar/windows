@@ -1,0 +1,582 @@
+#!/usr/bin/python3 -I
+"""Puts Upario on a computer. Runs as administrator, only from the installation drive, and only for Upario's setup.
+
+  installer whole          erases one disk and installs on it
+  installer hand           lets the person divide the disk in Calamares (next to Windows, or by hand), and does the rest itself
+  installer answers ROOT   what "hand" does once the new system is copied; Calamares calls this
+
+The answers of the setup arrive as JSON on standard input. Progress leaves as JSON lines: {"pct", "at", "text"}, then {"done"} or {"error"}.
+After that, the line "restart" starts the computer anew."""
+import ctypes, json, math, os, re, shutil, subprocess, sys, threading, time
+
+LIVE, LOG = "/run/live/medium", "/var/log/upario-setup.log"
+IMAGE = os.environ.get("UPDRAFT_IMAGE", LIVE + "/live/filesystem.squashfs")
+ROOT, NOTE = "/run/updraft/new", "/run/updraft/setup.json"
+ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "DEBIAN_FRONTEND": "noninteractive", "LC_ALL": "C.UTF-8", "HOME": "/root", **{k: os.environ[k] for k in ("http_proxy", "https_proxy") if k in os.environ}}
+NEED = 12 << 30
+GROUPS = "cdrom sudo audio dip video plugdev netdev bluetooth users".split()
+# What each answer to "What will you use it for?" brings along. The names are Debian's.
+KITS = {
+    "every": "libreoffice libreoffice-gtk3 thunderbird vlc simple-scan sane-airscan gnome-calculator shotwell",
+    "photo": "darktable rawtherapee gimp digikam hugin krita inkscape rapid-photo-downloader gphoto2 argyll colord exiftool",
+    "tech": "gparted testdisk gddrescue smartmontools nvme-cli nmap wireshark remmina remmina-plugin-rdp remmina-plugin-vnc filezilla putty iperf3 htop btop mtr-tiny clamav virt-manager qemu-system-x86 traceroute dnsutils openssh-server hardinfo",
+    "make": "kdenlive audacity obs-studio blender scribus musescore3 ardour",
+    "play": "0ad supertuxkart wesnoth luanti openttd freeciv-client-gtk4 hedgewars"}
+# Letters that the fonts on the drive do not have.
+FONTS = {"zh": ["fonts-noto-cjk"], "ja": ["fonts-noto-cjk"], "ko": ["fonts-noto-cjk"], "hi": ["fonts-noto-core"], "th": ["fonts-noto-core"], "bn": ["fonts-noto-core"]}
+
+
+class Stop(Exception):
+    """Something to tell the person."""
+
+
+def say(**kw):
+    print(json.dumps(kw), flush=True)
+
+
+def log(text):
+    with open(LOG, "a") as f:
+        f.write(time.strftime("%H:%M:%S ") + text.rstrip() + "\n")
+
+
+def run(*cmd, root="", ok=False, stdin=None, quiet=False):
+    """Every command and what it said goes into the log, except passwords."""
+    cmd = (["chroot", root] if root else []) + list(cmd)
+    p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, env=ENV)
+    log(f"$ {' '.join(cmd)}\n" + ("" if quiet else p.stdout[-4000:] + p.stderr[-4000:]) + (f"= {p.returncode}" if p.returncode else ""))
+    if p.returncode and not ok:
+        raise Stop(f"One step did not work: {os.path.basename(cmd[2] if root else cmd[0])}.")
+    return p.stdout
+
+
+def write(path, text, mode=0o644):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    if os.path.islink(path):
+        path = os.path.realpath(path)
+    with open(os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode), "w") as f:
+        f.write(text)
+
+
+def inside(root, path):
+    """A path in the new system. Its links may be absolute, and must never lead out of it."""
+    out = root
+    for part in path.strip("/").split("/"):
+        out = os.path.join(out, part)
+        for _ in range(8):
+            if not os.path.islink(out):
+                break
+            to = os.readlink(out)
+            out = inside(root, to) if to.startswith("/") else os.path.normpath(os.path.join(os.path.dirname(out), to))
+    if out != root and not out.startswith(root + "/"):
+        raise Stop("The new system has a link that leads out of it.")
+    return out
+
+
+# ---------- the answers ----------
+def scramble(word):
+    """The password as the new system will keep it. From here on the word itself is not needed."""
+    lib = ctypes.CDLL("libcrypt.so.1")
+    lib.crypt_gensalt.restype = lib.crypt.restype = ctypes.c_char_p
+    salt = lib.crypt_gensalt(b"$y$", ctypes.c_ulong(0), None, 0)
+    out = (lib.crypt(word.encode(), salt) or b"").decode()
+    if not out.startswith("$y$"):
+        raise Stop("The password could not be saved. Choose another one.")
+    return out
+
+
+TAKEN = set("root daemon bin sys sync games man lp mail news uucp proxy www-data backup list irc nobody admin administrator upario sudo users staff audio video input render kvm lightdm messagebus avahi cups colord rtkit saned systemd".split())
+
+
+def account(name):
+    """dana for "Dana Müller". Someone whose name has no Latin letters gets "me"."""
+    import unicodedata
+    plain = "".join({"ß": "ss", "ø": "o", "æ": "ae", "å": "a", "ł": "l", "đ": "d", "ı": "i"}.get(c, c) for c in name.strip().lower().split(" ")[0])
+    plain = re.sub(r"[^a-z0-9]", "", unicodedata.normalize("NFKD", plain))[:24].lstrip("0123456789") or "me"
+    return plain + "1" if plain in TAKEN else plain
+
+
+def hostname(name):
+    import unicodedata
+    return re.sub(r"-+", "-", re.sub(r"[^a-z0-9-]", "-", unicodedata.normalize("NFKD", name.lower()).encode("ascii", "ignore").decode())).strip("-")[:60].strip("-") or "upario"
+
+
+def plan(text):
+    """Nothing in here is believed before it was looked at."""
+    a = json.loads(text)
+    line = lambda k, n, need=False: re.sub(r"[\x00-\x1f:,=\"\\$`]", " ", str(a.get(k) or "")).strip()[:n] or (_ for _ in ()).throw(Stop("Go back and fill in " + {"name": "your name", "pc": "the name of the computer"}.get(k, k) + ".")) if need else re.sub(r"[\x00-\x1f:,=\"\\$`]", " ", str(a.get(k) or "")).strip()[:n]
+    out = {"name": line("name", 40, True), "pc": line("pc", 40, True), "lang": a.get("lang") or "en_US.UTF-8", "kbd": a.get("kbd") or "us", "variant": a.get("variant") or "", "tz": a.get("tz") or "America/New_York",
+           "kits": [k for k in KITS if k in (a.get("kits") or [])], "look": a.get("look") or {}, "safe": a.get("safe") or {}, "from": a.get("from") or "", "online": bool(a.get("online"))}
+    if not re.fullmatch(r"[a-z]{2,3}_[A-Z]{2}\.UTF-8(@[a-z]+)?", out["lang"]) or not re.fullmatch(r"[a-z]{2,6}", out["kbd"]) or not re.fullmatch(r"[a-z0-9_-]{0,20}", out["variant"]):
+        raise Stop("That language or keyboard is not known.")
+    if not re.fullmatch(r"[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}", out["tz"]) or not os.path.isfile("/usr/share/zoneinfo/" + out["tz"]):
+        raise Stop("That time zone is not known.")
+    word = a.get("password") or ""
+    if len(word) < 8 or "\n" in word or "\0" in word:
+        raise Stop("The password needs 8 letters or more.")
+    out["hash"] = scramble(word)
+    out["disk"], out["size"] = a.get("disk") or "", a.get("size") or 0
+    out["need"] = max(NEED, int(a.get("need") or 0))
+    out["display"] = {k: str(v) for k, v in (a.get("display") or {}).items() if k in ("DISPLAY", "XAUTHORITY")}
+    return out
+
+
+# ---------- a whole disk ----------
+def the_disk(p):
+    """Looks at the disk once more, right before it is erased."""
+    d = os.path.realpath(p["disk"])
+    try:
+        found = json.loads(run("lsblk", "-J", "-b", "-o", "PATH,TYPE,SIZE,RO,MOUNTPOINTS", d, quiet=True))["blockdevices"][0]
+    except (Stop, ValueError, KeyError, IndexError):
+        raise Stop("That disk is not there any more. Go back and choose again.")
+    if found["type"] not in ("disk", "loop") or found["ro"] or found["size"] < NEED or p["size"] and found["size"] != p["size"]:
+        raise Stop("That disk cannot be used. Go back and choose again.")
+    medium = subprocess.run(["findmnt", "-no", "SOURCE", LIVE], capture_output=True, text=True, env=ENV).stdout.strip()
+    if medium and medium in run("lsblk", "-nro", "PATH", d, quiet=True).split():
+        raise Stop("Upario is running from that disk, so it cannot be erased.")
+    return d, found["size"]
+
+
+def let_go(d):
+    """The desktop may have opened something on it."""
+    for l in reversed(run("lsblk", "-nro", "PATH,TYPE,FSTYPE", d, quiet=True).splitlines()):
+        path, kind, fs = (l.split(" ") + ["", ""])[:3]
+        if fs == "swap":
+            run("swapoff", path, ok=True)
+        while subprocess.run(["findmnt", "-S", path], capture_output=True, env=ENV).returncode == 0:
+            if subprocess.run(["umount", path], capture_output=True, env=ENV).returncode:
+                raise Stop("A program is still using that disk. Restart from the drive and try again.")
+        if kind == "crypt":
+            run("cryptsetup", "close", path, ok=True)
+        elif kind == "lvm":
+            run("dmsetup", "remove", path, ok=True)
+        elif kind.startswith("raid"):
+            run("mdadm", "--stop", path, ok=True)
+
+
+def divide(d, size, efi):
+    let_go(d)
+    for part in reversed(run("lsblk", "-nro", "PATH", d, quiet=True).split()):
+        run("wipefs", "-af", part, ok=True)
+    if efi:
+        table, n = "label: gpt\nsize=300MiB, type=U, name=EFI\ntype=L, name=Upario\n", 2
+    elif size < 2 << 40:
+        table, n = "label: dos\ntype=83, bootable\n", 1  # what older computers start from without trouble
+    else:
+        table, n = "label: gpt\nsize=1MiB, type=21686148-6449-6E6F-744E-656564454649\ntype=L, name=Upario\n", 2
+    run("sfdisk", "--wipe", "always", "--wipe-partitions", "always", d, stdin=table)
+    run("partprobe", d, ok=True)
+    run("udevadm", "settle", "--timeout=20", ok=True)
+    name = lambda i: f"{d}p{i}" if d[-1].isdigit() else f"{d}{i}"
+    for _ in range(50):
+        if os.path.exists(name(n)):
+            break
+        time.sleep(.2)
+    if efi:
+        run("mkfs.vfat", "-F", "32", "-n", "EFI", name(1))
+    run("mkfs.ext4", "-q", "-F", "-L", "upario", name(n))
+    return name(n), name(1) if efi else ""
+
+
+def copy(root):
+    """Unpacks the system that is on the drive, and reports how far it is."""
+    p = subprocess.Popen(["unsquashfs", "-f", "-percentage", "-d", root, IMAGE], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=ENV)
+    last = ""
+    for l in p.stdout:
+        if m := re.match(r"\s*(\d+)\s*$", l):
+            step("copy", int(m[1]))
+        else:
+            last = l
+            log(l)
+    if p.wait():
+        raise Stop("The drive could not be read completely. Check it with \"Check this drive for errors\" in its start menu." if "read" in last.lower() or "zstd" in last.lower() else "The system could not be copied. The disk may be damaged.")
+
+
+def bind(root, efi):
+    for d in ("proc", "sys", "dev", "run"):
+        os.makedirs(f"{root}/{d}", exist_ok=True)
+    run("mount", "-t", "proc", "proc", root + "/proc")
+    run("mount", "-t", "sysfs", "sysfs", root + "/sys")
+    run("mount", "--bind", "/dev", root + "/dev")
+    run("mount", "--bind", "/dev/pts", root + "/dev/pts")
+    run("mount", "-t", "tmpfs", "-o", "mode=755", "tmpfs", root + "/run")
+    if os.path.isdir("/run/udev"):
+        os.makedirs(root + "/run/udev")
+        run("mount", "--bind", "/run/udev", root + "/run/udev")
+    if efi:
+        run("mount", "-t", "efivarfs", "efivarfs", root + "/sys/firmware/efi/efivars", ok=True)
+
+
+def swap(root, size):
+    """Room for when the memory is full: half the memory, 2 GB at least and 8 GB at most, never a big part of a small disk."""
+    memory = int(re.search(r"MemTotal:\s+(\d+)", open("/proc/meminfo").read())[1]) << 10
+    room = min(max(memory // 2, 2 << 30), 8 << 30, size // 12) >> 20 << 20
+    try:
+        with open(os.open(root + "/swapfile", os.O_WRONLY | os.O_CREAT, 0o600), "w") as f:
+            os.posix_fallocate(f.fileno(), 0, room)
+        run("mkswap", root + "/swapfile")
+        return "/swapfile none swap defaults 0 0\n"
+    except (OSError, Stop):
+        return ""
+
+
+def ident(part):
+    return "UUID=" + run("blkid", "-c", "/dev/null", "-s", "UUID", "-o", "value", part).strip()
+
+
+# ---------- the answers become the new system ----------
+def languages(p):
+    """Packages that make the programs speak the person's language. Only what Debian really has is asked for."""
+    lang, _, rest = p["lang"].partition("_")
+    if lang == "en":
+        return ["firefox-esr-l10n-en-gb", "hunspell-en-gb"] if rest.startswith("GB") else []
+    both = [f"{lang}-{rest[:2].lower()}", lang]
+    apps = ["firefox-esr-l10n-"] + (["libreoffice-l10n-", "thunderbird-l10n-"] if "every" in p["kits"] else [])
+    # The last one checks the spelling while typing. Debian's Norwegian one is called "no".
+    return [[a + b for b in both] for a in apps] + [["hunspell-" + b for b in both + (["no"] if lang == "nb" else [])]] + FONTS.get(lang, [])
+
+
+def answers(root, p):
+    """Everything about the person and the computer that needs no internet."""
+    at = lambda path: inside(root, path)
+    # Numbers and leftovers that belong to the drive, not to this computer.
+    write(at("/etc/machine-id"), "")
+    run("systemd-machine-id-setup", "--root=" + root)
+    for f in ("/var/lib/dbus/machine-id", "/var/lib/systemd/random-seed"):
+        if os.path.lexists(at(os.path.dirname(f)) + "/" + os.path.basename(f)):
+            os.remove(at(os.path.dirname(f)) + "/" + os.path.basename(f))
+    os.makedirs(at("/var/lib/dbus"), exist_ok=True)
+    os.symlink("/etc/machine-id", at("/var/lib/dbus") + "/machine-id")
+
+    # Language, clock and keyboard. English stays as well, for programs that ask for it.
+    want = sorted({p["lang"], "en_US.UTF-8"})
+    write(at("/etc/locale.gen"), "".join(f"{l} UTF-8\n" for l in want))
+    if want != ["en_US.UTF-8"]:
+        run("locale-gen", root=root)
+    write(at("/etc") + "/locale.conf", f"LANG={p['lang']}\n")
+    if os.path.lexists(root + "/etc/localtime"):
+        os.remove(root + "/etc/localtime")
+    os.symlink("/usr/share/zoneinfo/" + p["tz"], root + "/etc/localtime")
+    write(at("/etc/timezone"), p["tz"] + "\n")
+    latin = p["kbd"] not in ("ru", "ua", "gr", "bg", "rs", "il", "ara", "ir", "th", "in", "bd", "am", "ge")
+    # Passwords and commands need Latin letters, so those keyboards keep an English one beside them.
+    write(at("/etc/default/keyboard"), 'XKBMODEL="pc105"\nXKBLAYOUT="%s"\nXKBVARIANT="%s"\nXKBOPTIONS="%s"\n\nBACKSPACE="guess"\n' % ((p["kbd"], p["variant"], "") if latin else ("us," + p["kbd"], "," + p["variant"], "grp:alt_shift_toggle")))
+    run("setupcon", "--save-only", root=root, ok=True)
+
+    # Its names.
+    host = hostname(p["pc"])
+    write(at("/etc/hostname"), host + "\n")
+    write(at("/etc/machine-info"), f'PRETTY_HOSTNAME="{p["pc"]}"\n')
+    write(at("/etc/hosts"), f"127.0.0.1\tlocalhost\n127.0.1.1\t{host}\n\n::1\tlocalhost ip6-localhost ip6-loopback\nff02::1\tip6-allnodes\nff02::2\tip6-allrouters\n")
+
+    # The person.
+    user = account(p["name"])
+    have = {l.split(":")[0] for l in open(at("/etc/group"))}
+    run("useradd", "-m", "-U", "-s", "/bin/bash", "-c", p["name"], "-G", ",".join(g for g in GROUPS if g in have), user, root=root)
+    run("chpasswd", "-e", root=root, stdin=f"{user}:{p['hash']}\n")
+    ids = next(l.split(":") for l in open(at("/etc/passwd")) if l.startswith(user + ":"))
+    uid, gid, home = int(ids[2]), int(ids[3]), at(ids[5])
+    mine = home + "/.config/updraft"
+    os.makedirs(mine, exist_ok=True)
+    for f in ("licence.json", "lock.json", "trial.json"):
+        try:
+            old = os.open(os.path.join(p["from"], f), os.O_RDONLY | os.O_NOFOLLOW)
+        except OSError:
+            continue
+        with open(old) as r:
+            write(f"{mine}/{f}", r.read(1 << 16), 0o600)
+    look, safe = p["look"], p["safe"]
+    first = {"user": p["name"], "auto": safe.get("auto") is not False}
+    first |= {k: look[k] for k, ok in (("theme", ("light", "dark", "sun")), ("paper", ("auto", "ember")), ("mid", (True, False))) if look.get(k) in ok}
+    if re.fullmatch(r"#[0-9a-f]{6}", str(look.get("color"))):
+        first["color"] = look["color"]
+    write(f"{mine}/first.json", json.dumps(first), 0o600)
+    for folder, _, files in os.walk(home + "/.config"):
+        for f in [folder] + [os.path.join(folder, f) for f in files]:
+            os.lchown(f, uid, gid)
+    os.makedirs(at("/var/lib/updraft"), exist_ok=True)
+    write(at("/var/lib/updraft") + "/guard.json", json.dumps({"on": safe.get("wall") is not False, "ask": safe.get("ask") is not False}), 0o600)
+
+    # The networks this setup already knows, so nobody types a password twice.
+    known, to = "/etc/NetworkManager/system-connections", at("/etc/NetworkManager/system-connections")
+    for f in os.listdir(known) if os.path.isdir(known) else []:
+        text = open(f"{known}/{f}").read()
+        if f.endswith(".nmconnection") and "mode=ap" not in text:
+            write(f"{to}/{f}", re.sub(r"^permissions=.*$", "permissions=", text, flags=re.M), 0o600)
+    # What only made sense on the drive.
+    for folder, bad in (("/etc/sudoers.d", r"live"), ("/etc/polkit-1/rules.d", r"live|nopasswd")):
+        for f in os.listdir(at(folder)) if os.path.isdir(at(folder)) else []:
+            if re.search(bad, f):
+                os.remove(f"{at(folder)}/{f}")
+    if os.path.isfile(at("/etc/lightdm/lightdm.conf")):
+        text = open(at("/etc/lightdm/lightdm.conf")).read()
+        write(at("/etc/lightdm/lightdm.conf"), re.sub(r"^autologin-.*\n", "", text, flags=re.M))
+    return user
+
+
+def apt(root, *args, at="", lo=0, hi=100):
+    """True when it worked. The setup goes on without it, and the rest is fetched later."""
+    r, w = os.pipe()
+    with open(LOG, "a") as out:
+        p = subprocess.Popen(["chroot", root, "apt-get", "-y", "-q", "-o", f"APT::Status-Fd={w}", "-o", "Acquire::Retries=3", "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold", *args], pass_fds=(w,), stdout=out, stderr=out, env=ENV)
+        os.close(w)
+        for l in os.fdopen(r):
+            if at and (m := re.match(r"(dlstatus|pmstatus):[^:]*:([\d.]+):", l)):
+                step(at, lo + (hi - lo) * (float(m[2]) * .5 + (50 if m[1] == "pmstatus" else 0)) / 100)
+        return p.wait() == 0
+
+
+def programs(root, p, user):
+    """The kits and languages. Without internet, or when it breaks off, they stay on a list that Upario works through later."""
+    wish = [w for k in p["kits"] for w in KITS[k].split()]
+    more = languages(p)
+    if not wish and not more:
+        return True
+    later = inside(root, "/var/lib/updraft") + "/later"
+    flat = wish + [x for m in more for x in (m if isinstance(m, list) else [m])]
+    write(later, "\n".join(flat) + "\n")
+    run("systemctl", "enable", "updraft-parts.timer", root=root, ok=True)
+    # Being in this group is what lets the person look at a network with Wireshark, or run a virtual computer.
+    if "tech" in p["kits"]:
+        run("debconf-set-selections", root=root, stdin="wireshark-common wireshark-common/install-setuid boolean true\n", ok=True)
+    if not p["online"]:
+        return False
+    names, quiet = inside(root, "/etc") + "/resolv.conf", inside(root, "/usr/sbin") + "/policy-rc.d"
+    had = os.path.lexists(names) and (os.readlink(names) if os.path.islink(names) else open(names).read())
+    try:
+        if os.path.lexists(names):
+            os.remove(names)
+        shutil.copyfile("/etc/resolv.conf", names)
+        write(quiet, "#!/bin/sh\nexit 101\n", 0o755)
+        os.chmod(quiet, 0o755)
+        if not apt(root, "update", at="kits", hi=6):
+            return False
+        there = set(run("apt-cache", "pkgnames", root=root, quiet=True).split())
+        get = [w for w in wish if w in there] + [x for m in more for x in ([y for y in m if y in there][:1] if isinstance(m, list) else [m] if m in there else [])]
+        if get and not apt(root, "install", "--no-remove", *get, at="kits", lo=6):
+            apt(root, "install", "-f", "--no-remove")
+            run("dpkg", "--configure", "-a", root=root, ok=True)
+            return False
+        os.remove(later)
+        run("systemctl", "disable", "updraft-parts.timer", root=root, ok=True)
+        # Nobody asked for a door into this computer: it is there, and switched off.
+        run("systemctl", "disable", "ssh.service", "ssh.socket", root=root, ok=True)
+        have = {l.split(":")[0] for l in open(inside(root, "/etc/group"))}
+        for g in ("wireshark", "libvirt", "kvm"):
+            if "tech" in p["kits"] and g in have:
+                run("usermod", "-aG", g, user, root=root, ok=True)
+        run("apt-get", "clean", root=root, ok=True)
+        return True
+    finally:
+        for f in (names, quiet):
+            if os.path.lexists(f):
+                os.remove(f)
+        if had:
+            os.symlink(had, names) if had.startswith(("/", "../")) else write(names, had)
+
+
+def tidy(root):
+    """The parts that only the drive needs. Taking them out makes the start-up file anew, and that takes most of this step."""
+    before = time.time()
+    with Creep("start", 0, 89):
+        if not apt(root, "remove", "--purge", "live-boot", "live-boot-initramfs-tools", "live-config", "live-config-systemd", "calamares"):
+            raise Stop("The new system could not be tidied up.")
+        boot = inside(root, "/boot")
+        made = [f for f in os.listdir(boot) if f.startswith("initrd.img-")]
+        if not made or any(os.path.getmtime(f"{boot}/{f}") < before for f in made):
+            run("update-initramfs", "-u", "-k", "all", root=root)
+
+
+def starter(root, disk, efi):
+    if efi:
+        # A computer that cannot save a new entry still starts from the standard place, which the second line fills.
+        run("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=debian", "--recheck", root=root, ok=True)
+        run("grub-install", "--target=x86_64-efi", "--efi-directory=/boot/efi", "--bootloader-id=debian", "--force-extra-removable", "--no-nvram", root=root)
+    else:
+        run("grub-install", "--target=i386-pc", "--recheck", disk, root=root)
+    step("start", 90)
+    run("update-grub", root=root)
+
+
+# ---------- how far it is ----------
+STEPS = {"disk": (0, 3, "Preparing the disk"), "copy": (3, 50, "Copying Upario"), "you": (50, 53, "Making your account"), "kits": (53, 85, "Adding your programs"), "start": (85, 100, "Finishing the start-up")}
+last = [""]
+
+
+def step(name, part=0):
+    lo, hi, text = STEPS[name]
+    now = dict(pct=round(lo + (hi - lo) * min(100, part) / 100), at=name, text=text)
+    if now != last[0]:
+        last[0] = now
+        say(**now)
+
+
+class Creep:
+    """Some work does not say how far it is. The ring moves on meanwhile, slower and slower, so that nobody thinks the computer hangs."""
+    def __init__(self, name, lo, hi):
+        self.stop, start = threading.Event(), time.time()
+
+        def go():
+            while not self.stop.wait(1):
+                step(name, lo + (hi - lo) * (1 - math.exp((start - time.time()) / 45)))
+        self.thread = threading.Thread(target=go, daemon=True)
+
+    def __enter__(self):
+        self.thread.start()
+
+    def __exit__(self, *_):
+        self.stop.set()
+        self.thread.join()
+
+
+def whole(p):
+    d, size = the_disk(p)
+    if not p["kits"] and p["lang"].startswith("en_US"):
+        STEPS.update(copy=(3, 75, STEPS["copy"][2]), you=(75, 78, STEPS["you"][2]), kits=(78, 78, STEPS["kits"][2]), start=(78, 100, STEPS["start"][2]))
+    efi = os.path.isdir("/sys/firmware/efi") if "UPDRAFT_EFI" not in os.environ else os.environ["UPDRAFT_EFI"] == "yes"
+    step("disk")
+    os.makedirs(ROOT, exist_ok=True)
+    undo(ROOT)
+    top, esp = divide(d, size, efi)
+    try:
+        run("mount", top, ROOT)
+        if esp:
+            os.makedirs(ROOT + "/boot/efi")
+            run("mount", "-o", "umask=0077", esp, ROOT + "/boot/efi")
+        step("copy")
+        copy(ROOT)
+        write(ROOT + "/etc/fstab", "# What is on this computer's disk, and where it belongs. Made by Upario's setup.\n" + ident(top) + " / ext4 defaults,errors=remount-ro 0 1\n" + (ident(esp) + " /boot/efi vfat umask=0077 0 1\n" if esp else "") + swap(ROOT, size))
+        bind(ROOT, efi)
+        step("you")
+        user = answers(ROOT, p)
+        set_clock()
+        step("kits")
+        got = programs(ROOT, p, user)
+        step("start")
+        tidy(ROOT)
+        starter(ROOT, d, efi)
+        shutil.copyfile(LOG, ROOT + LOG)
+        os.chmod(ROOT + LOG, 0o600)
+    finally:
+        undo(ROOT)
+    ctypes.CDLL(None).mlockall(3)  # stays in memory, see restart()
+    say(pct=100, done=True, user=user, later=not got)
+
+
+def set_clock():
+    if os.path.isdir(LIVE + "/live") and "UPDRAFT_SETUP_TEST" not in os.environ:
+        run("hwclock", "--systohc", "--utc", ok=True)
+
+
+def undo(root):
+    run("sync", ok=True)
+    left = [l for l in subprocess.run(["findmnt", "-rno", "TARGET"], capture_output=True, text=True, env=ENV).stdout.split("\n") if l == root or l.startswith(root + "/")]
+    for m in sorted(left, key=len, reverse=True):
+        if subprocess.run(["umount", m], capture_output=True, env=ENV).returncode:
+            run("umount", "-l", m, ok=True)
+
+
+# ---------- next to another system, or divided by hand ----------
+def disk_only(conf, need, program="/usr/share/calamares", ours="/etc/calamares"):
+    """Settings with which Calamares asks only about the disk."""
+    shutil.rmtree(conf, ignore_errors=True)
+    shutil.copytree(program, conf)  # told to look in one folder, it looks nowhere else
+    shutil.copytree(ours, conf, dirs_exist_ok=True)
+    text = open(conf + "/settings.conf").read()
+    text = re.sub(r"^sequence:.*?(?=^branding:)", """- id: upario
+  module: shellprocess
+  config: shellprocess-upario.conf
+- id: begin
+  module: shellprocess
+  config: shellprocess-begin.conf
+- id: done
+  module: shellprocess
+  config: shellprocess-done.conf
+sequence:
+- show: [ partition, summary ]
+- exec: [ shellprocess@begin, partition, mount, unpackfs, luksbootkeyfile, fstab, shellprocess@upario, grubcfg, bootloader, shellprocess@boot, initramfscfg, initramfs, umount, shellprocess@done ]
+- show: [ finished ]
+""", text, flags=re.M | re.S)
+    text = re.sub(r"^quit-at-end:.*$", "quit-at-end: true", text, flags=re.M)
+    write(conf + "/settings.conf", text)
+    write(conf + "/modules/shellprocess-upario.conf", '---\ni18n:\n  name: "Making your account and adding your programs"\ndontChroot: true\ntimeout: 7200\nscript:\n- "/usr/lib/updraft/installer answers ${ROOT}"\n')
+    # Only when every step went well does it count as installed. The page after it closes the window by itself: without one it stays open for ever.
+    write(conf + "/modules/shellprocess-done.conf", f'---\ni18n:\n  name: "Finishing"\ndontChroot: true\nscript:\n- "mv {NOTE}.user {NOTE}.done"\n')
+    write(conf + "/modules/shellprocess-begin.conf", f'---\ni18n:\n  name: "Preparing the disk"\ndontChroot: true\nscript:\n- "touch {NOTE}.begun"\n')
+    write(conf + "/modules/finished.conf", "---\nrestartNowMode: never\n")
+    part = conf + "/modules/partition.conf"
+    write(part, re.sub(r"^requiredStorage:.*$", f"requiredStorage: {need / (1 << 30):.1f}", open(part).read(), flags=re.M))
+
+
+def hand(p):
+    """The disk is divided in Calamares. Everything else was answered already, and `answers` puts it in."""
+    conf = "/run/updraft/calamares"
+    disk_only(conf, p["need"])
+    for f in (NOTE + ".begun", NOTE + ".user", NOTE + ".done", NOTE):
+        if os.path.exists(f):
+            os.remove(f)
+    write(NOTE, json.dumps(p), 0o600)
+    say(pct=0, at="hand", text="Choose where Upario goes")
+    try:
+        with open(LOG, "a") as out:
+            subprocess.run(["calamares", "-c", conf], env={**ENV, **p["display"], "QT_QPA_PLATFORMTHEME": "gtk3"}, stdout=out, stderr=out)
+        if not os.path.exists(NOTE + ".done"):
+            if not os.path.exists(NOTE + ".begun"):
+                return say(back=True)  # closed without changing anything
+            raise Stop("Upario could not be installed that way. Look at the details, then try again.")
+        user = open(NOTE + ".done").read()
+        ctypes.CDLL(None).mlockall(3)
+        say(pct=100, done=True, user=user.split(" ")[0], later=user.endswith("later"))
+    finally:
+        os.remove(NOTE)
+
+
+def after(root):
+    with open(NOTE) as f:
+        p = json.load(f)
+    if not re.fullmatch(r"/tmp/calamares-root-\w+/?", root) or not os.path.isfile(root.rstrip("/") + "/usr/lib/updraft/installer"):
+        raise Stop("That is not the new system.")
+    root = root.rstrip("/")
+    user = answers(root, p)
+    set_clock()
+    got = programs(root, p, user)
+    tidy(root)
+    write(NOTE + ".user", user + ("" if got else " later"), 0o600)
+
+
+def restart():
+    """People take the stick out first, as they should. Then nothing can be loaded from it any more, and an ordinary restart gets stuck.
+    So this program, which is in memory already, tells Linux itself. The new system's disk was let go of before."""
+    os.sync()
+    ctypes.CDLL(None).reboot(0x01234567)
+
+
+def main():
+    if os.geteuid() or not (os.path.isdir(LIVE) or os.environ.get("UPDRAFT_SETUP_TEST") == "1"):
+        sys.exit("This works only from the Upario drive, and is started by its setup.")
+    os.makedirs("/run/updraft", exist_ok=True)
+    os.umask(0o022)
+    try:
+        if sys.argv[1:2] == ["answers"] and len(sys.argv) == 3:
+            after(sys.argv[2])
+        elif sys.argv[1:] in (["whole"], ["hand"]):
+            open(LOG, "a").close()
+            os.chmod(LOG, 0o644)
+            log(f"--- setup of Upario, {sys.argv[1]}")
+            {"whole": whole, "hand": hand}[sys.argv[1]](plan(sys.stdin.readline()))
+            if sys.stdin.readline().strip() == "restart":
+                restart()
+        else:
+            sys.exit("Unknown action.")
+    except Stop as e:
+        log(f"stopped: {e}")
+        say(error=str(e))
+        sys.exit(1)
+    except Exception as e:
+        import traceback
+        log(traceback.format_exc())
+        say(error="Something went wrong while installing. Nothing else on this computer was touched." if sys.argv[1] == "whole" else "Something went wrong while installing.", why=type(e).__name__)
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()

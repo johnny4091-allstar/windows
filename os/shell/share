@@ -1,0 +1,858 @@
+#!/usr/bin/python3 -I
+"""Shares files and text between this computer and phones, straight over the network at home. There is no app for the phone and no
+service in between: the phone opens a page that this program serves.
+
+  - A phone gets in with a code on this screen. The code holds a secret that never travels over the network, and both screens show
+    a number that has to be the same. After that the phone proves who it is by signing every request with that secret.
+  - Nothing arrives without a yes, unless the person said "always" for that phone. Nothing is ever overwritten.
+  - The firewall lets phones reach it only on a network that was marked as home, or on this computer's own Wi-Fi.
+
+The desktop starts it as the person who is signed in and talks to it over standard input and output, one line of JSON at a time."""
+import base64, collections, hashlib, hmac, http.server, ipaddress, json, mimetypes, os, re, secrets, shutil, socket, subprocess, sys, threading, time, urllib.parse, zipfile
+from pathlib import Path
+
+HERE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
+sys.path.insert(0, os.environ.get("UPDRAFT_LIB") or os.path.dirname(os.path.realpath(__file__)))
+CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "updraft/share.json"
+PARTS = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "updraft/arriving"
+PORT = int(os.environ.get("UPDRAFT_SHARE_PORT", "53317"))
+NEAR = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "127.0.0.0/8", "fe80::/10", "fc00::/7", "::1/128")]
+CODE, ASK, KEEP = 600, 180, 3600  # seconds: how long a code, a question and half a file stay
+b64 = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")
+mac = lambda key, text: hmac.new(key, text.encode(), hashlib.sha256).hexdigest()
+lock = threading.RLock()
+bell = threading.Condition(lock)  # rings when something changed that a phone may be waiting for
+
+
+class No(Exception):
+    """An answer that is fit to show."""
+
+
+# ---------- what the desktop hears ----------
+talk = threading.Lock()
+
+
+def say(**m):
+    with talk:
+        try:
+            sys.stdout.write(json.dumps(m) + "\n")
+            sys.stdout.flush()
+        except (BrokenPipeError, ValueError):
+            os._exit(0)
+
+
+def run(*cmd, timeout=10):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, env={**os.environ, "LC_ALL": "C.UTF-8"}).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def addresses():
+    """This computer's own addresses on networks nearby, the one to the internet first. Tunnels and virtual networks do not count."""
+    if "UPDRAFT_SHARE_AT" in os.environ:  # for the checks in os/tests/share.mjs
+        return os.environ["UPDRAFT_SHARE_AT"].split()
+    try:
+        # Parts that are switched off come as empty entries.
+        first = [r.get("dev") for r in json.loads(run("ip", "-j", "-4", "route", "show", "default") or "[]")]
+        found = [(l["ifname"], a["local"]) for l in json.loads(run("ip", "-j", "addr", "show", "up") or "[]") if l.get("ifname") and not re.match(r"lo$|wg|tun|tap|ppp|upvpn|nm-xfrm|virbr|docker|podman|lxc|veth|br-|waydroid", l["ifname"]) for a in l.get("addr_info", []) if near(a["local"])]
+    except (ValueError, KeyError):
+        return []
+    return [a for _, a in sorted(found, key=lambda x: (":" in x[1], x[0] not in first))]
+
+
+def near(address):
+    try:
+        a = ipaddress.ip_address(address.split("%")[0])
+        a = getattr(a, "ipv4_mapped", None) or a
+        return any(a in n for n in NEAR)
+    except ValueError:
+        return False
+
+
+# ---------- files ----------
+def folder(kind):
+    key = "PICTURES" if kind.startswith("image/") else "VIDEOS" if kind.startswith("video/") else "MUSIC" if kind.startswith("audio/") else "DOWNLOAD"
+    p = run("xdg-user-dir", key).strip()
+    return Path(p) if p and Path(p) != Path.home() else Path.home() / {"PICTURES": "Pictures", "VIDEOS": "Videos", "MUSIC": "Music"}.get(key, "Downloads")
+
+
+def tidy(name):
+    """A name from a phone, made safe: no folders, no hidden files, nothing the disk cannot hold."""
+    n = re.sub(r"[\x00-\x1f\x7f/\\:*?\"<>|\u202a-\u202e\u2066-\u2069]", " ", str(name)).lstrip(". ").rstrip() or "File"
+    stem, dot, end = n.rpartition(".")
+    if not dot or len(end) > 12:
+        stem, end = n, ""
+    while len((stem + end).encode()) > 200:
+        stem = stem[:-1]
+    return stem + ("." + end if end else "")
+
+
+def settle(part, where, name):
+    """Moves a finished file to its place without ever replacing another one."""
+    where.mkdir(parents=True, exist_ok=True)
+    stem, dot, end = name.rpartition(".")
+    stem, end = (stem, dot + end) if dot and stem else (name, "")
+    for n in range(1, 10000):
+        to = where / (f"{stem} ({n}){end}" if n > 1 else name)
+        try:
+            os.close(os.open(to, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+        except FileExistsError:
+            continue
+        shutil.move(part, to)
+        os.chmod(to, 0o644)
+        return to
+    raise OSError("no free name")
+
+
+def room(total):
+    PARTS.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if shutil.disk_usage(PARTS).free < total + (200 << 20):
+        raise No("There is not enough free space on the computer.")
+
+
+def seen_size(path):
+    if path.is_dir():
+        return sum(f.stat().st_size for f in path.rglob("*") if f.is_file() and not f.is_symlink())
+    return path.stat().st_size
+
+
+# ---------- phones, questions and what is on its way ----------
+class Hub:
+    def __init__(self):
+        try:
+            c = json.loads(CONF.read_text())
+        except (OSError, ValueError):
+            c = {}
+        self.on, self.phones, self.nearby = c.get("on", True), {p["id"]: p for p in c.get("phones", [])}, c.get("nearby", True)
+        self.jobs, self.pair, self.sessions, self.polls, self.serving, self.pushed, self.wrong = collections.OrderedDict(), None, {}, {}, None, 0, {}
+        self.addresses, self.late, self.quick, self.error = [], None, None, ""
+        shutil.rmtree(PARTS, ignore_errors=True)
+
+    def save(self):
+        CONF.parent.mkdir(parents=True, exist_ok=True)
+        with open(os.open(str(CONF) + ".new", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as f:
+            json.dump({"on": self.on, "nearby": self.nearby, "phones": list(self.phones.values())}, f)
+        os.replace(str(CONF) + ".new", CONF)
+
+    # ---------- the picture for the desktop ----------
+    def state(self):
+        now = time.time()
+        p = self.pair
+        if p and now > p["until"]:
+            p = self.pair = None
+        return {"on": self.on, "nearby": self.nearby, "name": name(), "at": self.addresses, "error": self.error, "quick": bool(self.quick and self.quick.on),
+                "phones": [{"id": i, "name": x["name"], "kind": x["kind"], "always": x.get("always", False), "here": self.here(i), "seen": x.get("seen", 0)} for i, x in self.phones.items()],
+                "pair": p and {"url": p["url"], "stage": p["stage"], "number": p["number"], "name": p["name"], "kind": p["kind"]},
+                "jobs": [self.show(j) for j in reversed(self.jobs.values())][:12]}
+
+    @staticmethod
+    def show(j):
+        return {k: j[k] for k in ("id", "phone", "who", "dir", "state", "total", "done", "why", "where", "pics", "pin")} | {"files": [{"name": f["name"], "size": f["size"], "done": f["done"]} for f in j["files"][:40]], "many": len(j["files"])}
+
+    def here(self, i):
+        return self.polls.get(i, 0) > time.time() - 6
+
+    def changed(self, slow=False):
+        """Tells the desktop and any waiting phone. Progress is told at most five times a second."""
+        now = time.monotonic()
+        if slow and now - self.pushed < .2:
+            if not self.late:
+                self.late = threading.Timer(.25, self.tell)
+                self.late.daemon = True
+                self.late.start()
+            return
+        self.tell()
+
+    def tell(self):
+        with lock:
+            if self.late:
+                self.late.cancel()
+                self.late = None
+            self.pushed = time.monotonic()
+            bell.notify_all()
+            m = self.state()
+        say(ev="state", **m)
+
+    # ---------- letting a phone in ----------
+    def code(self, wifi=""):
+        """A new code for the next phone. It works once, for ten minutes."""
+        self.on = True
+        self.listen()
+        here = [wifi] if wifi else [a for a in self.addresses if ":" not in a]
+        if not here:
+            raise No("Connect this computer to your home network first, or let it make its own Wi-Fi.")
+        key = secrets.token_bytes(16)
+        self.pair = {"key": key, "url": f"http://{here[0]}:{PORT}/#p{b64(key)}", "until": time.time() + CODE, "stage": "code", "number": "", "name": "", "kind": "", "phone": None}
+        self.tell()
+        return self.state()
+
+    def hello(self, b, ip):
+        """A phone that read the code. Knowing the secret in it gets a phone as far as the question on this screen."""
+        p, salt = self.pair, str(b.get("salt", ""))
+        if not p or time.time() > p["until"] or not re.fullmatch(r"[\w-]{16,40}", salt):
+            raise No("This code is too old. Make a new one on the computer.")
+        if not hmac.compare_digest(mac(p["key"], "hello\n" + salt), str(b.get("mac", ""))):
+            self.wrong[ip] = self.wrong.get(ip, 0) + 1
+            raise No("This code is too old. Make a new one on the computer.")
+        if p["stage"] != "code" and p["salt"] != salt:
+            raise No("Another phone used this code. Make a new one on the computer.")
+        if p["stage"] == "code":
+            n = int(mac(p["key"], "number\n" + salt), 16) % 10000
+            kind = b.get("kind") if b.get("kind") in ("iphone", "ipad", "android") else "other"
+            p.update(stage="match", salt=salt, number=f"{n // 100:02d} {n % 100:02d}", kind=kind, name={"iphone": "iPhone", "ipad": "iPad", "android": "Android phone"}.get(kind, "Phone"), old=str(b.get("old", "")))
+            self.tell()
+        if p["stage"] == "in":
+            return {"state": "in", "id": p["phone"], "name": name()}
+        return {"state": "wait", "number": p["number"], "name": name()}
+
+    def let_in(self, yes, called=""):
+        p = self.pair
+        if not p or p["stage"] != "match":
+            raise No("That phone is gone. Make a new code.")
+        if not yes:
+            self.pair = None
+            self.tell()
+            return self.state()
+        i = secrets.token_hex(4)
+        if p["old"] in self.phones and self.phones[p["old"]]["kind"] == p["kind"]:
+            i = p["old"]  # the same phone once more
+        called = re.sub(r"\s+", " ", str(called)).strip()[:40] or p["name"]
+        self.phones[i] = {"id": i, "name": called, "kind": p["kind"], "key": mac(p["key"], "phone\n" + p["salt"]), "always": self.phones.get(i, {}).get("always", False), "at": int(time.time()), "seen": int(time.time())}
+        p.update(stage="in", phone=i, until=time.time() + 60)
+        self.save()
+        self.tell()
+        return self.state()
+
+    def session(self, i, salt):
+        """Every visit gets a number of its own, so a request that somebody recorded cannot be sent a second time. The answer is
+        signed, so the phone knows that this is the computer it met before."""
+        if i not in self.phones:
+            raise No("gone")
+        for s in [s for s, x in self.sessions.items() if x["until"] < time.time()]:
+            del self.sessions[s]
+        s = secrets.token_hex(8)
+        self.sessions[s] = {"phone": i, "until": time.time() + 12 * 3600, "top": 0, "used": set()}
+        while len(self.sessions) > 300:
+            self.sessions.pop(next(iter(self.sessions)))
+        return {"session": s, "mac": mac(bytes.fromhex(self.phones[i]["key"]), f"here\n{salt}\n{s}")}
+
+    def who(self, head, method, path, body):
+        """The phone that signed this request, or None."""
+        m = re.fullmatch(r"([0-9a-f]{8}) ([0-9a-f]{16}) (\d{1,9}) ([0-9a-f]{64})", head or "")
+        s = m and self.sessions.get(m[2])
+        p = s and s["phone"] == m[1] and s["until"] > time.time() and self.phones.get(m[1])
+        if not p or not hmac.compare_digest(mac(bytes.fromhex(p["key"]), "\n".join((method, path, m[2], m[3], body))), m[4]):
+            return None
+        n = int(m[3])
+        if n in s["used"] or n < s["top"] - 500:
+            return None
+        s["used"].add(n)
+        s["top"] = max(s["top"], n)
+        if len(s["used"]) > 1500:
+            s["used"] = {x for x in s["used"] if x >= s["top"] - 500}
+        return p
+
+    # ---------- from a phone to here ----------
+    def offer(self, p, files, pics=(), always=False, pin=""):
+        if not isinstance(files, list) or not 0 < len(files) <= 2000:
+            raise No("Pick up to 2,000 files at a time.")
+        l = []
+        for f in files:
+            if not isinstance(f, dict) or type(f.get("size")) is not int or not 0 <= f["size"] < 1 << 45:
+                raise No("That could not be read.")
+            n = tidy(f.get("name", ""))
+            kind = str(f.get("type", "")).lower()
+            l.append({"name": n, "size": f["size"], "type": kind if re.fullmatch(r"[\w.+-]+/[\w.+-]+", kind) else mimetypes.guess_type(n)[0] or "", "done": 0, "path": None})
+        total = sum(f["size"] for f in l)
+        room(total)
+        if sum(j["dir"] == "up" and j["phone"] == p["id"] and j["state"] in ("ask", "go") for j in self.jobs.values()) >= 8:
+            raise No("Wait until the others are finished.")
+        pics = [x for x in pics if isinstance(x, str) and len(x) < 40000 and re.fullmatch(r"data:image/jpeg;base64,[A-Za-z0-9+/=]+", x)][:3] if isinstance(pics, (list, tuple)) else []
+        j = self.job(p, "up", l, total, pics)
+        j["pin"] = pin
+        if always:
+            j["state"] = "go"
+        self.tell()
+        if not always:
+            self.ask(j)
+        return j
+
+    @staticmethod
+    def ask(j):
+        say(ev="ask", id=j["id"])
+
+    @staticmethod
+    def said(who, text, phone=""):
+        if text.strip():
+            say(ev="text", who=who, phone=phone, text=text[:100000])
+
+    def job(self, p, way, files, total, pics=()):
+        j = {"id": secrets.token_hex(6), "phone": p["id"], "who": p["name"], "dir": way, "state": "ask", "files": files, "total": total, "done": 0, "at": time.time(), "moved": time.time(), "why": "", "where": "", "pics": list(pics), "pin": "", "lock": threading.Lock()}
+        self.jobs[j["id"]] = j
+        while len(self.jobs) > 60:
+            old = next((k for k, x in self.jobs.items() if x["state"] not in ("ask", "go")), None)
+            if not old:
+                break
+            del self.jobs[old]
+        return j
+
+    def answer(self, i, yes, always=None):
+        j = self.jobs.get(i)
+        if not j or j["dir"] != "up" or j["state"] != "ask":
+            raise No("That question is gone.")
+        j["state"], j["moved"] = "go" if yes else "no", time.time()
+        if always is not None and j["phone"] in self.phones and yes:
+            self.phones[j["phone"]]["always"] = bool(always)
+            self.save()
+        self.tell()
+        return self.state()
+
+    def put(self, p, i, n, at, length, body):
+        """One piece of a file. A phone that fell asleep goes on where it stopped."""
+        with lock:
+            j = self.jobs.get(i)
+            if not j or j["phone"] != p["id"] or j["dir"] != "up" or not 0 <= n < len(j["files"]):
+                raise No("gone")
+            if j["state"] != "go":
+                raise No(j["state"])
+            f = j["files"][n]
+        with j["lock"]:
+            if at != f["done"] or f["path"] or at + length > f["size"]:
+                return {"at": f["size"] if f["path"] else f["done"]}
+            part = PARTS / f"{i}-{n}"
+            with open(part, "r+b" if at else "wb") as o:
+                o.seek(at)
+                o.truncate()
+                left = length
+                while left:
+                    d = body.read(min(left, 1 << 18))
+                    if not d:
+                        break
+                    o.write(d)
+                    left -= len(d)
+                    with lock:
+                        f["done"] += len(d)
+                        j["done"] += len(d)
+                        j["moved"] = time.time()
+                        if j["state"] != "go":
+                            raise No(j["state"])
+                    self.changed(slow=True)
+            if f["done"] == f["size"]:
+                self.arrived(j, f, part)
+            return {"at": f["done"]}
+
+    def arrived(self, j, f, part):
+        to = settle(part, folder(f["type"]), f["name"])
+        with lock:
+            f["path"], f["name"] = str(to), to.name
+            if all(x["path"] for x in j["files"]):
+                j["state"], j["where"] = "done", str(to if len(j["files"]) == 1 else to.parent)
+        self.changed(slow=j["state"] != "done")
+        if j["state"] == "done":
+            say(ev="arrived", id=j["id"], who=j["who"], many=len(j["files"]), first=j["files"][0]["name"], where=j["where"], folder=to.parent.name, mixed=len({os.path.dirname(x["path"]) for x in j["files"]}) > 1)
+
+    # ---------- from here to a phone ----------
+    def send(self, i, paths):
+        p, files = self.phones.get(i), []
+        if not p:
+            raise No("That phone is not here any more.")
+        for x in paths[:500]:
+            x = Path(x)
+            try:
+                size = seen_size(x)
+            except OSError:
+                raise No(f"{x.name} could not be read.")
+            files.append({"name": x.name + (".zip" if x.is_dir() else ""), "size": size, "type": "application/zip" if x.is_dir() else mimetypes.guess_type(x.name)[0] or "application/octet-stream", "done": 0, "path": str(x), "key": secrets.token_urlsafe(16), "ok": False})
+        if not files:
+            raise No("Pick a file first.")
+        j = self.job(p, "down", files, sum(f["size"] for f in files))
+        j["key"] = secrets.token_urlsafe(16)
+        self.tell()
+        return j["id"]
+
+    def words(self, i, text):
+        p = self.phones.get(i)
+        if not p or not self.here(i):
+            raise No("Open the page on the phone first.")
+        j = self.job(p, "text", [], 0)
+        j.update(state="text", text=str(text)[:100000])
+        self.tell()
+        return True
+
+    def taken(self, j):
+        """The phone said yes."""
+        if j["dir"] == "down" and j["state"] == "ask":
+            j["state"], j["moved"] = "go", time.time()
+            self.tell()
+
+    def finished(self, j):
+        """All of it is on the phone, or the person there pressed Done. Pictures that were saved by hand do not show up here by themselves."""
+        if j["state"] == "text":
+            j["state"] = "done"
+        elif j["dir"] == "down" and j["state"] == "go":
+            j["state"], j["done"] = "done", j["total"]
+            say(ev="given", id=j["id"], who=j["who"], many=len(j["files"]), first=j["files"][0]["name"])
+        self.tell()
+
+    def fetch(self, key):
+        for j in self.jobs.values():
+            if j["dir"] == "down" and j["state"] in ("ask", "go", "done"):
+                if j["key"] == key:
+                    return j, None
+                for f in j["files"]:
+                    if f["key"] == key:
+                        return j, f
+        return None, None
+
+    def stop(self, i, why="stopped"):
+        j = self.jobs.get(i)
+        if j and j["state"] in ("ask", "go", "text"):
+            j["state"], j["moved"] = why, time.time()
+            for n in range(len(j["files"])):
+                (PARTS / f"{i}-{n}").unlink(missing_ok=True)
+            self.tell()
+
+    def for_phone(self, i):
+        """Everything a phone has to know about, newest first."""
+        out = []
+        for j in reversed(self.jobs.values()):
+            if j["phone"] != i or time.time() - j["at"] > KEEP and j["state"] != "go":
+                continue
+            m = {"id": j["id"], "dir": j["dir"], "state": j["state"], "total": j["total"], "done": j["done"]}
+            if j["dir"] == "down":
+                m |= {"key": j["key"], "files": [{"name": f["name"], "size": f["size"], "type": f["type"], "key": f["key"], "ok": f["ok"]} for f in j["files"]]}
+            elif j["dir"] == "text":
+                m["text"] = j["text"]
+            out.append(m)
+        out = out[:12]
+        return {"was": hashlib.sha256(json.dumps(out).encode()).hexdigest()[:12], "name": name(), "jobs": out}
+
+    def clock(self):
+        """Every few seconds: old questions, old halves of files, and a network that changed."""
+        was, turn = {}, 0
+        while True:
+            time.sleep(3)
+            turn += 1
+            with lock:
+                now, dull = time.time(), False
+                for j in list(self.jobs.values()):
+                    if j["state"] == "ask" and j["dir"] == "up" and now - j["at"] > ASK:
+                        self.stop(j["id"], "late")
+                    elif j["state"] == "go" and now - j["moved"] > (KEEP if j["dir"] == "up" else 900):
+                        self.stop(j["id"], "failed")
+                if self.pair and now > self.pair["until"]:
+                    self.pair, dull = None, True
+                here = {i: self.here(i) for i in self.phones}
+                dull |= here != was
+                was = here
+            if turn % 3 == 0:
+                a = addresses()
+                if a != self.addresses:
+                    self.addresses, dull = a, True
+                    if self.quick:
+                        self.quick.refresh()
+            if dull:
+                self.tell()
+
+    # ---------- the door ----------
+    def listen(self):
+        """Listens only while sharing is on and somebody can use it: a phone that is known, or a code on the screen."""
+        want = self.on and bool(self.phones or self.pair or not CONF.exists() or self.nearby)
+        if want and not self.serving:
+            self.addresses = addresses()
+            try:
+                try:
+                    self.serving = Server(("::", PORT), Visit)
+                except OSError as e:
+                    if e.errno == 98:
+                        raise
+                    self.serving = Plain(("0.0.0.0", PORT), Visit)  # a computer without IPv6
+            except OSError as e:
+                self.error = "Another program uses the door for sharing. Restart the computer." if e.errno == 98 else "Sharing could not start on this computer."
+                return
+            self.error = ""
+            threading.Thread(target=self.serving.serve_forever, kwargs={"poll_interval": 1}, daemon=True).start()
+        elif not want and self.serving:
+            s, self.serving = self.serving, None
+            threading.Thread(target=lambda: (s.shutdown(), s.server_close()), daemon=True).start()
+        if self.quick:
+            self.quick.set(bool(want and self.nearby))
+
+
+class Server(http.server.ThreadingHTTPServer):
+    address_family, daemon_threads, request_queue_size = socket.AF_INET6, True, 64
+    room = threading.BoundedSemaphore(80)
+
+    def server_bind(self):
+        if self.address_family == socket.AF_INET6:
+            self.socket.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.socket.bind(self.server_address)
+        self.server_name, self.server_port = "", PORT
+
+    def verify_request(self, request, client):
+        return near(client[0]) and hub.wrong.get(client[0], 0) < 30 and self.room.acquire(blocking=False)
+
+    def process_request_thread(self, request, client):
+        try:
+            super().process_request_thread(request, client)
+        finally:
+            self.room.release()
+
+    def handle_error(self, request, client):
+        e = sys.exc_info()[1]
+        if not isinstance(e, (ConnectionError, TimeoutError)):
+            print(f"share: {e!r}", file=sys.stderr, flush=True)
+
+
+class Plain(Server):
+    address_family = socket.AF_INET
+
+
+HEAD = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY", "Cache-Control": "no-store",
+        "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self' http://*.local:*; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"}
+PAGES = {"/": ("phone.html", "text/html; charset=utf-8"), "/phone.js": ("phone.js", "text/javascript"), "/phone.css": ("phone.css", "text/css"), "/outfit.ttf": ("outfit.ttf", "font/ttf"), "/icon.png": ("phone.png", "image/png")}
+
+
+class Visit(http.server.BaseHTTPRequestHandler):
+    protocol_version, timeout, server_version, sys_version = "HTTP/1.1", 60, "Upario", ""
+
+    def log_message(self, *a):
+        pass
+
+    def give(self, data, code=200, kind="application/json", **more):
+        data = data if isinstance(data, bytes) else json.dumps(data).encode()
+        self.send_response(code)
+        for k, v in {**HEAD, "Content-Type": kind, "Content-Length": str(len(data)), **more}.items():
+            self.send_header(k.replace("_", "-"), v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
+
+    def ours(self):
+        """A page somewhere on the internet must not be able to reach this one through a name it made up, nor press its buttons."""
+        host = (self.headers.get("Host") or "").lower()
+        bare = re.sub(r":\d+$", "", host).strip("[]")
+        if bare != short() + ".local" and not (near(bare) and bare in hub.addresses + ["127.0.0.1", "::1"]):
+            a = addresses()
+            if not (near(bare) and bare in a):
+                return False
+            hub.addresses = a
+        origin = self.headers.get("Origin")
+        return origin in (None, "http://" + host) and self.headers.get("Sec-Fetch-Site", "none") in ("none", "same-origin", "same-site")
+
+    def body(self, most):
+        n = self.headers.get("Content-Length", "")
+        if not n.isdigit() or int(n) > most:
+            self.close_connection = True
+            raise No("That was too large.")
+        return self.rfile.read(int(n))
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        path, _, query = self.path.partition("?")
+        if path == "/ping":  # says only that it is here, so the page can look for the computer by its name
+            return self.give(b"", 204, "text/plain")
+        if not self.ours():
+            return self.give({"error": "no"}, 403)
+        if path in PAGES:
+            f, kind = PAGES[path]
+            data = (HERE / "shell" / f).read_bytes()
+            if path == "/":
+                data = data.replace(b"@NAME@", short().encode())
+            return self.give(data, kind=kind, **({"Cache_Control": "max-age=86400"} if path == "/outfit.ttf" else {}))
+        if path.startswith("/get/"):
+            return self.get(path[5:].split("/")[0], query)
+        if path.startswith("/api/wait"):
+            return self.wait(query)
+        self.give({"error": "nothing here"}, 404)
+
+    def wait(self, query):
+        """Answers when something changed, or after 20 seconds."""
+        with lock:
+            p = hub.who(self.headers.get("X-Up"), "GET", self.path, "")
+            if not p:
+                return self.give({"error": "who"}, 401)
+            i, until = p["id"], time.monotonic() + 20
+            was = urllib.parse.parse_qs(query).get("was", [""])[0]
+            new = not hub.here(i)
+            hub.polls[i], p["seen"] = time.time(), int(time.time())
+            if new:
+                hub.tell()
+            m = hub.for_phone(i)
+            while m["was"] == was and time.monotonic() < until and i in hub.phones:
+                bell.wait(2)
+                hub.polls[i] = time.time()
+                m = hub.for_phone(i)
+        self.give(m)
+
+    def do_POST(self):
+        if not self.ours() or not (self.headers.get("Content-Type") or "").startswith("application/json"):
+            self.close_connection = True
+            return self.give({"error": "no"}, 403)
+        try:
+            raw = self.body(300000)
+            b = json.loads(raw or b"{}")
+            if not isinstance(b, dict):
+                raise ValueError
+            with lock:
+                if self.path == "/api/hello":
+                    return self.give(hub.hello(b, self.client_address[0]))
+                if self.path == "/api/session":
+                    return self.give(hub.session(str(b.get("id", "")), str(b.get("salt", ""))[:64]))
+                p = hub.who(self.headers.get("X-Up"), "POST", self.path, hashlib.sha256(raw).hexdigest())
+                if not p:
+                    return self.give({"error": "who"}, 401)
+                what, _, i = self.path[5:].partition("/")
+                mine = hub.jobs.get(i)
+                if what == "offer":
+                    j = hub.offer(p, b.get("files"), b.get("pics", ()), p.get("always", False))
+                    return self.give({"id": j["id"], "state": j["state"]})
+                if what == "text":
+                    hub.said(p["name"], str(b.get("text", "")), p["id"])
+                    return self.give({"ok": True})
+                if what in ("stop", "no", "yes", "end") and mine and mine["phone"] == p["id"]:
+                    if what == "yes":
+                        hub.taken(mine)
+                    elif what == "end":
+                        hub.finished(mine)
+                    else:
+                        hub.stop(i, "no" if what == "no" else "stopped")
+                    return self.give({"ok": True})
+                if what == "bye":
+                    hub.drop(p["id"])
+                    return self.give({"ok": True})
+            self.give({"error": "nothing here"}, 404)
+        except No as e:
+            self.give({"error": str(e)}, 409)
+        except ValueError:
+            self.give({"error": "That could not be read."}, 400)
+
+    def do_PUT(self):
+        m = re.fullmatch(r"/api/put/([0-9a-f]{12})/(\d{1,4})\?at=(\d{1,15})", self.path)
+        n = self.headers.get("Content-Length", "")
+        with lock:
+            p = m and self.ours() and n.isdigit() and hub.who(self.headers.get("X-Up"), "PUT", self.path, n)
+        if not p:
+            self.close_connection = True
+            return self.give({"error": "who"}, 401)
+        try:
+            self.connection.settimeout(15)  # a phone that fell asleep in the middle of a piece must not hold up its own next try
+            was = hub.put(p, m[1], int(m[2]), int(m[3]), int(n), self.rfile)
+            if was["at"] != int(m[3]) + int(n):
+                self.close_connection = True  # what is left of this piece was not read
+            self.give(was)
+        except No as e:
+            self.close_connection = True
+            self.give({"error": str(e)}, 409)
+        except OSError as e:
+            self.close_connection = True
+            if isinstance(e, (ConnectionError, TimeoutError)):
+                return
+            print(f"share: {e!r}", file=sys.stderr, flush=True)
+            hub.stop(m[1], "failed")
+            self.give({"error": "failed"}, 409)
+
+    def get(self, key, query):
+        """A file on its way to the phone. The address is a secret of its own, works for one offer, and only for that phone's address."""
+        with lock:
+            j, f = hub.fetch(key)
+            if not j:
+                return self.give(b"This is not on offer any more. Send it again from the computer.", 404, "text/plain; charset=utf-8")
+            if self.command == "GET":
+                hub.taken(j)
+        if not f or os.path.isdir(f["path"]):
+            return self.pack(j, f)
+        try:
+            o = open(f["path"], "rb")
+        except OSError:
+            hub.stop(j["id"], "failed")
+            return self.give(b"The file is gone from the computer.", 404, "text/plain; charset=utf-8")
+        with o:
+            size = os.fstat(o.fileno()).st_size
+            show = query == "show" and f["type"] in ("image/jpeg", "image/png", "image/webp", "image/gif")
+            r = re.fullmatch(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+            a, z = 0, size - 1
+            if r and (r[1] or r[2]) and size:
+                a, z = (int(r[1]), min(int(r[2] or z), z)) if r[1] else (max(0, size - int(r[2])), z)
+                if a > z:
+                    return self.give(b"", 416, "text/plain", Content_Range=f"bytes */{size}")
+            self.send_response(206 if r else 200)
+            for k, v in {**HEAD, "Content-Type": f["type"] if show or not f["type"].startswith("text/html") else "application/octet-stream", "Content-Length": str(max(0, z - a + 1)), "Accept-Ranges": "bytes",
+                         "Content-Disposition": "inline" if show else self.named(f["name"]), **({"Content-Range": f"bytes {a}-{z}/{size}"} if r else {})}.items():
+                self.send_header(k, v)
+            self.end_headers()
+            if self.command == "HEAD":
+                return
+            o.seek(a)
+            left, first = z - a + 1, a
+            while left > 0:
+                d = o.read(min(left, 1 << 18))
+                if not d:
+                    raise ConnectionError("the file became shorter")
+                self.wfile.write(d)
+                left, first = left - len(d), first + len(d)
+                if j["state"] not in ("go", "done", "ask"):
+                    raise ConnectionError("stopped")
+                self.moved(j, f, first)
+            if first >= size and not show:
+                self.came(j, f)
+
+    def moved(self, j, f, at):
+        with lock:
+            if at > f["done"]:
+                j["done"] += at - f["done"]
+                f["done"] = at
+            j["moved"] = time.time()
+        hub.changed(slow=True)
+
+    def came(self, j, f):
+        with lock:
+            f["ok"], f["done"] = True, f["size"]
+            if all(x["ok"] for x in j["files"]):
+                return hub.finished(j)
+        hub.tell()
+
+    @staticmethod
+    def named(n):
+        plain = re.sub(r'[^ -~]|["\\%]', "_", n)
+        return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(n, safe='')}"
+
+    def pack(self, j, f):
+        """A folder, or everything at once, as one zip that is made while it is sent."""
+        self.send_response(200)
+        for k, v in {**HEAD, "Content-Type": "application/zip", "Content-Disposition": self.named(f["name"] if f else "From " + name() + ".zip"), "Connection": "close"}.items():
+            self.send_header(k, v)
+        self.end_headers()
+        self.close_connection = True
+        if self.command == "HEAD":
+            return
+        visit, sent = self, [0]
+
+        class Pipe:
+            def write(self, d):
+                visit.wfile.write(d)
+                if j["state"] not in ("go", "done"):
+                    raise ConnectionError("stopped")
+                return len(d)
+
+            def flush(self):
+                pass
+        used = set()
+        with zipfile.ZipFile(Pipe(), "w", zipfile.ZIP_STORED, strict_timestamps=False) as z:
+            for x in [f] if f else j["files"]:
+                top = Path(x["path"])
+                sent[0] = 0
+                for p in sorted(q for q in top.rglob("*") if q.is_file() and not q.is_symlink()) if top.is_dir() else [top]:
+                    inside = str(p.relative_to(top.parent)) if top.is_dir() else top.name
+                    n = 2
+                    while inside in used:
+                        inside, n = f"{n} {top.name}", n + 1
+                    used.add(inside)
+                    info = zipfile.ZipInfo.from_file(p, inside, strict_timestamps=False)
+                    with open(p, "rb") as o, z.open(info, "w", force_zip64=True) as w:
+                        while d := o.read(1 << 18):
+                            w.write(d)
+                            sent[0] += len(d)
+                            self.moved(j, x, min(sent[0], x["size"]))
+                self.came(j, x)
+
+
+# ---------- names ----------
+def short():
+    n = os.environ.get("UPDRAFT_SHARE_HOST") or socket.gethostname().split(".")[0]
+    return re.sub(r"[^a-z0-9-]", "", n.lower()) or "upario"
+
+
+def name():
+    n = run("hostnamectl", "--pretty").strip() if not name.said else name.said
+    name.said = n or socket.gethostname()
+    return name.said
+
+
+name.said = os.environ.get("UPDRAFT_SHARE_NAME", "")
+
+
+# ---------- what the desktop asks for ----------
+def drop(i):
+    hub.phones.pop(i, None)
+    for s in [s for s, x in hub.sessions.items() if x["phone"] == i]:
+        del hub.sessions[s]
+    for j in [j for j in hub.jobs.values() if j["phone"] == i]:
+        hub.stop(j["id"])
+    hub.save()
+    hub.listen()
+    hub.tell()
+    return hub.state()
+
+
+def change(i, key, value):
+    p = hub.phones.get(i)
+    if not p or key not in ("always", "name"):
+        raise No("That phone is not here any more.")
+    p[key] = bool(value) if key == "always" else re.sub(r"\s+", " ", str(value)).strip()[:40] or p["name"]
+    hub.save()
+    hub.tell()
+    return hub.state()
+
+
+def switch(key, on):
+    if key not in ("on", "nearby"):
+        raise No("Unknown setting.")
+    setattr(hub, key, bool(on))
+    hub.save()
+    hub.listen()
+    hub.tell()
+    return hub.state()
+
+
+def close():
+    hub.pair = None
+    hub.tell()
+    return hub.state()
+
+
+def begin():
+    hub.addresses = addresses()
+    hub.listen()
+    return hub.state()
+
+
+def stop(i):
+    hub.stop(i)
+    return hub.state()
+
+
+hub = Hub()
+hub.drop, hub.near = drop, near
+DO = {"state": begin, "code": hub.code, "close": close, "let": hub.let_in, "answer": hub.answer, "send": hub.send, "words": hub.words, "stop": stop, "drop": drop, "change": change, "switch": switch}
+
+
+def main():
+    threading.Thread(target=hub.clock, daemon=True).start()
+    try:
+        if os.environ.get("UPDRAFT_SHARE_QUICK") == "no":
+            raise ImportError("switched off")
+        import quickshare
+        hub.quick = quickshare.Quick(hub, lock, No, name, PORT + 1, PARTS)
+    except Exception as e:  # sharing by the page works without it
+        print(f"share: no Quick Share, {e!r}", file=sys.stderr, flush=True)
+    for line in sys.stdin:
+        try:
+            m = json.loads(line)
+            with lock:
+                r = DO[m["op"]](*m.get("args", []))
+            say(id=m.get("id"), ok=r)
+        except No as e:
+            say(id=m.get("id"), error=str(e))
+        except Exception as e:
+            print(f"share: {line[:200]!r} {e!r}", file=sys.stderr, flush=True)
+            say(id=m.get("id") if isinstance(m, dict) else None, error="That did not work. Try again.")
+    shutil.rmtree(PARTS, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    main()

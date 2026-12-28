@@ -1,10 +1,10 @@
-// The owner's page: make licence keys, turn them off and on, set the price.
+// The owner's page: make licence keys, turn them off and on, see the free trials, set the price.
 {
   const $ = (s, e = document) => e.querySelector(s), app = $('#app'), ask = $('#ask');
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
   const logo = '<a class="logo" href="/"><img src="/icon.svg" alt="">upario</a>';
   const day = s => new Date(s).toLocaleDateString([], {year: 'numeric', month: 'short', day: 'numeric'});
-  const S = {tab: 'keys', find: '', show: 'all', keys: [], shop: {price: '', url: '', trial: 14}, made: null, state: '', sample: false};
+  const S = {tab: 'keys', find: '', show: 'all', keys: [], trials: null, shop: {price: '', url: '', trial: 14}, made: null, state: '', sample: false};
   class Oops extends Error { constructor(m, status) { super(m); this.status = status; } }
 
   /* ---------- the real service, and one with sample keys that lives only in this page ---------- */
@@ -25,10 +25,13 @@
     const list = [['Order 1007, Dana Reyes', 1, 1], ['Order 1006, Harbor Dental, 6 PCs', 1, 2], ['Order 1005, refunded', 0, 5], ['Order 1004, Theo Lindqvist', 1, 9], ['Order 1003, Fernhill Coffee', 1, 16], ['Order 1002, Priya Nair', 1, 23], ['My own PCs', 1, 40]]
       .map(([who, on, ago], i) => ({id: String(i), tail: newKey().slice(-5), who, on: !!on, pc: ['Dell XPS 13', 'HP ProDesk 400', '', 'Custom desktop', '', 'ThinkPad T14', 'HP Z2 Tower'][i], code: 'UP-42QX-9HVD-K7T' + 'M3AXPR8'[i], tries: i === 1 ? 2 : 0, since: new Date(Date.now() - ago * 864e5).toISOString(), at: new Date(Date.now() - ago * 864e5).toISOString()}));
     let shop = {price: '$29', url: 'https://example.com/buy', trial: 14};
+    const trials = [['Office 2', 'UP-3XJR-8QCA-W2ME', 1], ['Kitchen PC', 'UP-7GMC-2PWE-X4RA', 4], ['Dell XPS 13', 'UP-42QX-9HVD-K7TM', 6], ['Lenovo Yoga 7', 'UP-K9TD-5HNB-6VYF', 11], ['ThinkPad X230', 'UP-R6VB-4TKP-9DGH', 39]].map(([name, code, ago], i) => ({id: 't' + i, name, code, at: new Date(Date.now() - ago * 864e5).toISOString(), ends: new Date(Date.now() + (14 - ago) * 864e5 - 36e5).toISOString()}));
     return async (what, b) => {
       if (what === 'make') { const made = Array.from({length: b.count}, newKey); for (const k of made) list.unshift({id: await print(k), tail: k.slice(-5), who: b.who.trim(), on: true, at: new Date().toISOString()}); return {made: made.map(k => k.match(/.{5}/g).join('-')), keys: [...list], sent: 'off'}; }
       if (what === 'change') { Object.assign(list.find(k => k.id === b.id), 'on' in b ? {on: b.on} : {who: b.who.trim()}); return {keys: [...list], sent: 'off'}; }
       if (what === 'free') { Object.assign(list.find(k => k.id === b.id), {pc: '', tries: 0}); return {keys: [...list]}; }
+      if (what === 'trials') return {trials: [...trials]};
+      if (what === 'more') { const t = trials.find(t => t.id === b.id); t.ends = new Date(Math.max(Date.now(), Date.parse(t.ends)) + 14 * 864e5).toISOString(); return {trials: [...trials]}; }
       if (what === 'shop') return {shop: shop = {...b}, sent: 'off'};
       return {keys: [...list], shop};
     };
@@ -97,7 +100,7 @@
   };
   const main = () => {
     app.dataset.at = 'main';
-    app.innerHTML = `<div class="frame"><header class="side">${logo}<nav aria-label="Admin"><button data-tab="keys">License keys</button><button data-tab="shop">Price and trial</button></nav><button class="leave">${S.sample ? 'Close samples' : 'Sign out'}</button></header><main></main></div>`;
+    app.innerHTML = `<div class="frame"><header class="side">${logo}<nav aria-label="Admin"><button data-tab="keys">License keys</button><button data-tab="trials">Free trials</button><button data-tab="shop">Price and trial</button></nav><button class="leave">${S.sample ? 'Close samples' : 'Sign out'}</button></header><main></main></div>`;
     $('.leave').onclick = async () => { if (S.made && !confirmLeave()) return; if (!S.sample) await real('out', {}).catch(() => {}); location.reload(); };
     app.querySelectorAll('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; tab(); });
     tab();
@@ -122,6 +125,16 @@
         dialog(`<h2>Turn off the key ending in ${esc(r.tail)}?</h2><p>${r.who ? esc(r.who) + '. ' : ''}Computers with this key keep working and keep their files. Once the trial is over, they stop getting new versions of Upario. You can turn it on again.</p><div class="row"><button class="btn" type="button" value="no" autofocus>Cancel</button><button class="btn bad" value="yes">Turn off</button></div>`, () => save({on: false}));
       };
       madeBox(); rows();
+    } else if (S.tab === 'trials') {
+      m.innerHTML = `${top('Free trials')}<section class="card"><div class="head"><h2 id="count">One moment…</h2></div><ul class="list trials"></ul><p class="soft">Every computer that started a free trial. A computer gets one, also after Upario is installed again.</p></section>`;
+      const l = $('.trials'), show = () => {
+        const at = Date.now(), bought = new Map(S.keys.filter(k => k.pc && k.on).map(k => [k.code, k.tail])), left = t => Math.ceil((Date.parse(t.ends) - at) / 864e5), n = S.trials.filter(t => !bought.has(t.code) && left(t) > 0).length, b = S.trials.filter(t => bought.has(t.code)).length;
+        $('#count').textContent = S.trials.length ? `${n} trying now, ${b} bought a key, ${S.trials.length - n - b} ended` : 'No trials yet';
+        l.innerHTML = S.trials.map(t => {const d = left(t), k = bought.get(t.code); return `<li data-id="${esc(t.id)}"><span class="pc"><b>${esc(t.name)}</b><small class="soft">${esc(t.code)}</small></span><span class="pc"><span>${k ? `Bought a key: ${esc(k)}` : d > 0 ? `${d} ${d === 1 ? 'day' : 'days'} left` : `Ended ${esc(day(t.ends))}`}</span><small class="soft">Started ${esc(day(t.at))}</small></span>${k ? '<span></span>' : '<button class="btn s more">Give 14 more days</button>'}</li>`;}).join('') || '<li class="none">A computer shows up here when it starts its free trial.</li>';
+      };
+      l.onclick = async e => { const b = e.target.closest('.more'); if (!b) return; try { const d = await run(b, () => call('more', {id: b.closest('li').dataset.id})); if (!d) return; S.trials = d.trials; if (l.isConnected) show(); toast('14 more days. The computer notices within 6 hours.'); } catch (x) { toast(x.message); } };
+      if (S.trials) show();
+      run(null, () => call('trials')).then(d => { if (!d) return; S.trials = d.trials; if (l.isConnected) show(); }).catch(e => { if (l.isConnected) $('#count').textContent = e.message; });
     } else {
       const s = S.shop;
       m.innerHTML = `${top('Price and trial')}<section class="card shop"><form><label>Price<small>What buyers see on the website and on their computer, such as $29.</small><input name="price" maxlength="40" value="${esc(s.price)}" autocomplete="off"></label><label>Where people pay<small>The link to your payment page. Leave it empty to hide the Buy button.</small><input name="url" type="url" maxlength="500" placeholder="https://" value="${esc(s.url)}" autocomplete="off"></label><label>Free trial, in days<small>How long a new computer gets new versions without a key.</small><input name="trial" type="number" inputmode="numeric" min="0" max="365" required value="${esc(s.trial)}"></label><p class="err" role="alert" hidden></p><div><button class="btn p">Save</button></div></form></section>`;

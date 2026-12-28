@@ -1,7 +1,7 @@
 // What the admin page asks for. Everything except "me" and "in" needs the owner to be signed in.
 import type {Config, Context} from '@netlify/functions';
 import {arrived, change, list, make, send, setShop, shop, tidyWho} from '../lib/keys.mts';
-import {free, places} from '../lib/lock.mts';
+import {free, more, places, trials} from '../lib/lock.mts';
 import {enter, inside, ours, out, ready} from '../lib/door.mts';
 
 const say = (data: unknown, status = 200, more: Record<string, string> = {}) => Response.json(data, {status, headers: {'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...more}});
@@ -28,6 +28,7 @@ export default async (req: Request, context: Context) => {
 
   if (post && what === 'out') return say({in: false}, 200, {'set-cookie': out()});
   if (!post && what === 'keys') return say({keys: await all(), shop: await shop()});
+  if (!post && what === 'trials') return say({trials: await trials()});
   if (!post && what === 'arrived') return say({arrived: await arrived()});
   if (post && what === 'make') {
     const n = Number(body.count);
@@ -46,6 +47,10 @@ export default async (req: Request, context: Context) => {
   if (post && what === 'free') {
     if (typeof body.id !== 'string' || !/^[0-9a-f]{64}$/.test(body.id) || !await free(body.id)) return no('That key is not used on a computer.', 404);
     return say({keys: await all()});
+  }
+  if (post && what === 'more') {
+    if (typeof body.id !== 'string' || !/^[\w-]{16}$/.test(body.id) || !await more(body.id, 14)) return no('There is no such trial.', 404);
+    return say({trials: await trials()});
   }
   if (post && what === 'shop') {
     const price = tidyWho(body.price).slice(0, 40), url = String(body.url ?? '').trim(), trial = Number(body.trial);

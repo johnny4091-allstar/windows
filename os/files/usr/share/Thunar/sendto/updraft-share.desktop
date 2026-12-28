@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Phone
+Comment=Send with Share
+Icon=phone
+Exec=/usr/lib/updraft/send %F
+TryExec=/usr/lib/updraft/send
+MimeType=application/octet-stream;all/all;inode/directory;

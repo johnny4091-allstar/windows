@@ -6,9 +6,9 @@ const ctx = vm.createContext({ console, S: { name: 'Upario', mark: 'rise' }, esc
 const native = read('shell/native.js'), extra = native.slice(native.indexOf('const SVG='), native.indexOf('Object.assign(APPS'));
 // Apps that can be added later bring their own icon along, so run just enough of those files to collect them.
 const more = "const APPS={},MORE=[],setInterval=()=>0,extraApp=(k,a)=>{ART[k]=a};" + read('../preview/extras.js') + '\n' + read('../preview/arcade.js');
-// Protection draws its own picture as well.
-const shield = read('../preview/guard.js').match(/^ART\.guard=.*$/m)[0];
-vm.runInContext(read('../preview/art.js') + '\n' + shield + '\n' + extra + '\n{' + more + '}\nglobalThis.X={MARKS,ART,KIND,G,scene}', ctx);
+// Protection and Share draw their own pictures as well.
+const shield = read('../preview/guard.js').match(/^ART\.guard=.*$/m)[0] + '\n' + read('../preview/share.js').match(/^ART\.share=.*$/m)[0];
+vm.runInContext(read('../preview/art.js') + '\n' + shield + '\n' + extra + '\n{' + more + '}\nglobalThis.X={MARKS,ART,KIND,G,scene};globalThis.Y={DAWN,SEA}', ctx);
 const { MARKS, ART, KIND, G, scene } = ctx.X;
 const save = (f, s) => { const p = path.join(out, f); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, s); return p };
 const png = (f, svg, w, h, ext = []) => { const p = path.join(out, f); fs.mkdirSync(path.dirname(p), { recursive: true }); execFileSync('rsvg-convert', ['-w', w, '-h', h, '-o', p, ...ext], { input: svg }) };
@@ -37,14 +37,23 @@ const paint = (n, w, h) => { const v = vars(n); return scene(n).replace(/var\((-
 const jpg = (f, svg, w, h) => { const t = f + '.png'; png(t, svg, w, h); execFileSync('convert', [path.join(out, t), '-quality', '92', path.join(out, f)]); fs.rmSync(path.join(out, t)) };
 for (const n of ['current', 'ember', 'midnight']) jpg(`usr/share/backgrounds/updraft/${n}.jpg`, paint(n, 2560, 1600), 2560, 1600);
 const text = (x, y, size, fill, more = '') => `<text x="${x}" y="${y}" font-family="Outfit" font-weight="600" font-size="${size}" letter-spacing="${-.03 * size}" fill="${fill}"${more}>upario</text>`;
-const word = fill => `<svg ${X} viewBox="0 0 182 52"><g transform="translate(2 2)">${logo()}</g>${text(59, 39, 40, fill)}</svg>`, stack = `<svg ${X} viewBox="0 0 240 250"><g transform="translate(46 4) scale(3.080)">${logo()}</g>${text(119, 226, 62, '#fff', ' text-anchor="middle"')}</svg>`;
+const word = fill => `<svg ${X} viewBox="0 0 182 52"><g transform="translate(2 2)">${logo()}</g>${text(59, 39, 40, fill)}</svg>`;
 const P = 'usr/share/plymouth/themes/updraft/';
-png(P + 'back.png', `<svg ${X} viewBox="0 0 1280 800"><defs><radialGradient id="g" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1" gradientTransform="translate(154 800) scale(1536 720)"><stop stop-color="#2743e6"/><stop offset=".6" stop-color="#080e30"/></radialGradient></defs><rect width="1280" height="800" fill="url(#g)"/></svg>`, 1280, 800);
-png(P + 'logo.png', stack, 240, 250);
-png(P + 'track.png', `<svg ${X} viewBox="0 0 260 6"><rect width="260" height="6" rx="3" fill="#fff" fill-opacity=".18"/></svg>`, 260, 6);
-png(P + 'fill.png', `<svg ${X} viewBox="0 0 260 6"><rect width="260" height="6" rx="3" fill="#fff"/></svg>`, 260, 6);
-png(P + 'field.png', `<svg ${X} viewBox="0 0 360 48"><rect x="1" y="1" width="358" height="46" rx="12" fill="#0d1542" stroke="#6f8bff"/></svg>`, 360, 48);
-png(P + 'dot.png', `<svg ${X} viewBox="0 0 12 12"><circle cx="6" cy="6" r="5" fill="#fff"/></svg>`, 12, 12);
+/* The start-up screen: the two wallpapers in layers, night below day, so the sun can come up while the computer starts. See updraft.script. */
+const { DAWN, SEA } = ctx.Y, K = 1.2, grad = (id, [a, b], way) => `<linearGradient id="${id}" ${way}><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient>`;
+for (const [n, c] of [['night', DAWN.midnight], ['day', DAWN.current]]) {
+  png(P + n + '.png', `<svg ${X} viewBox="0 0 1600 1000"><defs>${grad('s', c.sky, 'x1="0" y1="0" x2="1" y2="1"')}</defs><path fill="url(#s)" d="M0 0h1600v1000H0z"/></svg>`, 480, 300);
+  png(P + n + '-sea.png', `<svg ${X} viewBox="0 540 1600 460"><defs>${c.sea.map((x, i) => grad('w' + i, x, 'x1="0" y1=".5" x2="1" y2=".3"')).join('')}</defs>${SEA.map((d, i) => `<path d="${d}" fill="url(#w${i})"/>`).join('')}</svg>`, 1600 * K, 460 * K);
+}
+const disc = (n, r, fill, defs = '') => png(P + n + '.png', `<svg ${X} viewBox="0 0 ${2 * r} ${2 * r}">${defs}<circle cx="${r}" cy="${r}" r="${r}" fill="${fill}"/></svg>`, 2 * r * K, 2 * r * K);
+[640, 500, 370, 255].forEach((r, i) => disc('ring' + i, r, DAWN.current.rings[i]));
+disc('sun', 160, 'url(#u)', `<defs>${grad('u', DAWN.current.sun, 'x1="0" y1="1" x2="1" y2="0"')}</defs>`);
+/* "upario" as outlines, with the dot of the i as the sun */
+const WORD = 'M264 10Q200 10 151 -17Q101 -44 73 -92Q45 -140 45 -203V-483H177V-206Q177 -176 187 -155Q197 -133 217 -122Q237 -110 264 -110Q305 -110 328 -136Q350 -161 350 -206V-483H482V-203Q482 -139 454 -91Q426 -43 377 -16Q328 10 264 10ZM824 10Q772 10 730 -11Q688 -32 663 -70Q638 -107 636 -154V-326Q638 -374 663 -411Q688 -449 730 -471Q772 -493 824 -493Q891 -493 944 -460Q997 -426 1028 -370Q1058 -313 1058 -241Q1058 -170 1028 -113Q997 -56 944 -23Q891 10 824 10ZM556 202V-483H687V-356L665 -238L686 -122V202ZM801 -111Q837 -111 865 -128Q892 -144 908 -174Q924 -203 924 -242Q924 -280 908 -309Q892 -339 865 -355Q837 -372 801 -372Q766 -372 738 -355Q710 -339 694 -309Q679 -280 679 -242Q679 -203 694 -174Q710 -144 737 -128Q765 -111 801 -111ZM1316 10Q1250 10 1197 -23Q1144 -56 1114 -113Q1084 -170 1084 -241Q1084 -313 1114 -370Q1144 -426 1197 -460Q1250 -493 1316 -493Q1368 -493 1408 -472Q1450 -450 1474 -413Q1499 -376 1501 -328V-154Q1499 -107 1475 -70Q1450 -32 1409 -11Q1368 10 1316 10ZM1340 -111Q1395 -111 1429 -148Q1462 -184 1462 -242Q1462 -280 1447 -309Q1432 -339 1404 -355Q1377 -372 1340 -372Q1304 -372 1277 -355Q1249 -339 1233 -309Q1218 -280 1218 -242Q1218 -203 1233 -174Q1249 -144 1277 -128Q1304 -111 1340 -111ZM1456 0V-130L1477 -248L1456 -364V-483H1586V0ZM1672 0V-483H1803V0ZM1803 -267 1752 -301Q1761 -390 1804 -441Q1847 -493 1928 -493Q1963 -493 1991 -481Q2019 -470 2042 -444L1960 -350Q1948 -362 1933 -368Q1918 -374 1898 -374Q1856 -374 1829 -348Q1803 -321 1803 -267ZM2076 0V-483H2208V0ZM2520 10Q2448 10 2389 -23Q2330 -56 2296 -114Q2262 -172 2262 -242Q2262 -314 2296 -370Q2330 -426 2389 -460Q2448 -494 2520 -494Q2594 -494 2652 -460Q2711 -427 2745 -370Q2779 -314 2779 -242Q2779 -172 2745 -114Q2711 -56 2652 -23Q2594 10 2520 10ZM2520 -112Q2557 -112 2586 -128Q2614 -145 2629 -175Q2645 -204 2645 -242Q2645 -280 2629 -309Q2613 -338 2585 -354Q2557 -371 2520 -371Q2484 -371 2456 -354Q2428 -338 2412 -309Q2396 -280 2396 -242Q2396 -204 2412 -175Q2428 -145 2456 -128Q2484 -112 2520 -112Z';
+png(P + 'word.png', `<svg ${X} viewBox="0 -730 2805 940"><path fill="#fff" d="${WORD}"/><circle cx="2142" cy="-636" r="74" fill="#ff8a4a"/></svg>`, 672, 225);
+png(P + 'ask.png', `<svg ${X} viewBox="0 0 440 44"><text x="220" y="32" font-family="Outfit" font-weight="500" font-size="30" text-anchor="middle" fill="#fff">Password for this disk</text></svg>`, 440 * K, 44 * K);
+png(P + 'field.png', `<svg ${X} viewBox="0 0 440 66"><rect x="1.5" y="1.5" width="437" height="63" rx="16" fill="#0d1542" stroke="#8fa8ff" stroke-width="2.500"/></svg>`, 440 * K, 66 * K);
+png(P + 'dot.png', `<svg ${X} viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.500" fill="#fff"/></svg>`, 16 * K, 16 * K);
 const C = 'etc/calamares/branding/updraft/';
 png(C + 'logo.png', brand, 192, 192); png(C + 'welcome.png', word('#0c1030'), 364, 104); jpg(C + 'slide.jpg', paint('current', 1200, 750), 1200, 750);
 // The start menu stretches its picture to fit the screen, so this one goes without the round shapes.

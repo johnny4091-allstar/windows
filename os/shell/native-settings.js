@@ -22,10 +22,13 @@ Object.assign(VIEWS,{
  updates:()=>{const r=latest(),p=UP.list;return`<div><h3>Updates</h3><p class="soft">Upario ${esc(version())}.${UP.at?' Last checked '+clock(UP.at)+'.':''}</p></div>
   ${INFO.live?'<p>Updates work once Upario is installed.</p>':`<div class="box"><h4>System and security</h4>${UP.run==='upgrade'?prog():UP.run==='check'?spin('Checking'):!p?'<p>Security fixes for the system and its programs are installed by themselves every day. You can also check now.</p>':p.length?`<p>${p.length} ${p.length===1?'update is':'updates are'} ready${p.some(x=>x.safe)?', including security fixes':''}.</p><div class="row"><button class="btn p" data-sysup="upgrade">Install now</button></div>`:"<p>You're up to date.</p>"}</div>
   <div class="box"><h4>${r?`Upario ${esc(r.version)}: ${esc(r.title)}`:'New versions of Upario'}</h4>${UP.run==='release'?prog():r?`${r.notes?.length?`<ul>${r.notes.map(n=>`<li>${esc(n)}</li>`).join('')}</ul>`:''}${UP.got===r.version?'':licensed()||trialLeft()>0?`<div class="row"><button class="btn p" data-sysup="release">Install</button></div>`:'<p>Enter a licence key to install new versions. Security fixes keep coming either way.</p><div class="row"><button class="btn p" data-go="licence">Enter key</button></div>'}`:`<p>${INFO.ready?'You have the newest version.':'The maker of Upario has not switched this on yet. New versions will appear here.'}</p>`}</div>
-  ${UP.msg?`<p class="msg ${UP.bad?'bad':''}" role="status">${esc(UP.msg)}</p>`:''}<div class="row"><button class="btn" data-sysup="check" ${UP.run?'disabled':''}>Check for updates</button>${UP.restart?'<button class="btn p" data-pw="boot">Restart</button>':''}</div>`}`},
+  ${UP.msg?`<p class="msg ${UP.bad?'bad':''}" role="status">${esc(UP.msg)}</p>`:''}${INFO.live?'':`<div class="group">${opt('Tell me about new versions','Security fixes always install by themselves',sw('auto','Tell me about new versions'))}</div>`}<div class="row"><button class="btn" data-sysup="check" ${UP.run?'disabled':''}>Check for updates</button>${UP.restart?'<button class="btn p" data-pw="boot">Restart</button>':''}</div>`}`},
  about:()=>{const a=need('about')||{};return`<h3>About this computer</h3><dl><dt>System</dt><dd>Upario ${esc(version())}</dd><dt>Built on</dt><dd>${esc(a.base||'')}</dd><dt>Computer</dt><dd>${esc(a.model||'')}</dd><dt>Processor</dt><dd>${esc(a.cpu||'')}, ${a.cores||''} cores</dd><dt>Memory</dt><dd>${a.mem||''} GB</dd><dt>Screen</dt><dd>${screen.width} by ${screen.height}</dd><dt>Kernel</dt><dd>Linux ${esc(a.kernel||'')}</dd></dl><p class="soft">Upario is built from Debian and other open-source software. Their licences are in /usr/share/doc. Upario is not affiliated with Debian, Mozilla or Microsoft.</p>${INFO.live?'<div class="row"><button class="btn p" data-app="setup">Install Upario</button></div>':''}`}});
 /* Appearance: day or night is chosen here, and a wallpaper can be any picture on the computer. */
-{const P=VIEWS.personal;VIEWS.personal=()=>P().replace(/<button data-k="theme" data-v=""[^>]*>.*?<\/button>/,'').replace(/<div class="row"><button class="btn" data-app="identity">.*?<\/div>/,'<div class="row"><label class="btn" for="wallpick">Use your own picture</label><input type="file" id="wallpick" accept="image/*" hidden></div>')}
+/* Day and night by the clock. */
+const byClock=()=>(h=>h<7||h>=19?'dark':'light')(new Date().getHours()),sunny=()=>{if(S.sun&&S.theme!==byClock()){S.theme=byClock();save();look();redraw('settings')}};
+{const s=setting;setting=(p,v)=>{if(p==='theme'){S.sun=v==='sun';if(S.sun)v=byClock()}s(p,v)}}
+{const P=VIEWS.personal,all=()=>{const t=S.theme;if(S.sun)S.theme='sun';try{return P()}finally{S.theme=t}};VIEWS.personal=()=>all().replace(/<button data-k="theme" data-v=""[^>]*>.*?<\/button>/,'').replace(/(data-v="dark"[^>]*>Night<\/button>)/,`$1<button data-k="theme" data-v="sun" aria-pressed="${!!S.sun}">Follows the sun</button>`).replace(/<div class="row"><button class="btn" data-app="identity">.*?<\/div>/,'<div class="row"><label class="btn" for="wallpick">Use your own picture</label><input type="file" id="wallpick" accept="image/*" hidden></div>')}
 {const d=APPS.settings.draw;APPS.settings.draw=(b,w)=>{d(b,w);const c=b.onclick,doc=b.ownerDocument;
   b.querySelectorAll('[data-slide]').forEach(r=>{r.oninput=()=>{const v=+r.value;S[r.dataset.slide==='volume'?'vol':'bright']=v;slide(r.dataset.slide,v)};if(r.dataset.slide==='volume')r.onchange=()=>tone(660)});
   const j=$('#njoin',b);if(j){$('#npass',b).focus();j.onsubmit=async e=>{e.preventDefault();const p=$('#npass',b).value,n=asking;if(p.length<8)return;asking='';if(await act('Joining '+n,'wifi_join',n,p))toast('Connected to '+n);delete DATA.wifi_scan;redraw('settings')}}
@@ -56,7 +59,8 @@ const system=async what=>{if(UP.run)return;Object.assign(UP,{run:what,pct:0,text
   catch(e){UP.msg=e.message;UP.bad=true}finally{UP.run='';changed()}};
 checkUpdates=()=>system('check');
 version=()=>INFO.version;gate=()=>{};offer=()=>{};
-trialLeft=()=>keysOn()?Math.max(0,Math.ceil(S.first/864e5+(+cloud.store.trial||0)-Date.now()/864e5)):Infinity;
+/* The licence service writes down one trial for each computer. Until it was reached for the first time, the days count from the first start. */
+trialLeft=()=>{const t=LICENCE.trial;return !keysOn()?Infinity:Math.max(0,Math.ceil(t?(t.ends-Math.max(Date.now(),t.at))/864e5:S.first/864e5+(+cloud.store.trial||0)-Date.now()/864e5))};
 {const link=shopLink;shopLink=()=>cloud.store.url?link():''}
 findKey=async()=>null;watchKey=()=>{};
 activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 characters. That one has ${k.length}.`;if(!goodKey(k))return'That key has a typing mistake somewhere. Check each group and try again.';
@@ -64,11 +68,14 @@ activate=async raw=>{const k=tidy(raw);if(k.length!==25)return`A key has 25 char
 connect=()=>begin().catch(e=>{console.error('start: '+e.message);toast('Part of the desktop did not start',e.message)});
 const begin=async()=>{cloud.mode='live';cloud.owner=false;
   const [a,l,p]=await Promise.all([call('about'),call('licence'),call('programs')]);DATA.about=a;INFO.version=a.version;INFO.live=a.live;INFO.ready=l.ready;LICENCE.take(l);programs=p;recount().catch(()=>{});
-  desktop();look();warm();await pull();PARTS.begin();GUARD.begin();setInterval(pull,10000);save();
+  /* What was chosen in the setup, on the very first start. */
+  const f=S.met||INFO.live?null:await call('first').catch(()=>null);if(f){const {theme,...o}=f;Object.assign(S,o);S.sun=theme==='sun';if(theme)S.theme=S.sun?byClock():theme}
+  sunny();desktop();look();warm();await pull();setInterval(sunny,60000);PARTS.begin();GUARD.begin();setInterval(pull,10000);save();
   S.start.filter(usable).forEach(k=>openApp(k));if(S.kbd)call('set_keyboard',S.kbd);
+  if(f){S.met=true;save();openApp('share');toast(`Welcome, ${f.user.split(' ')[0]}`,'Everything is ready. If you like, add your phone now.')}
   if(!S.met){S.met=true;save();toast(INFO.live?'Welcome to Upario':'Upario is ready',INFO.live?'Look around freely. Your disk is not touched unless you choose Install.':'Press the Windows key to open the launcher.',INFO.live?'Install':'',INFO.live?()=>openApp('setup'):undefined)}
   if(S.moved){delete S.moved;save();toast('The taskbar is at the bottom now','Settings can put it back at the left edge.','Settings',()=>openApp('settings','personal'))}
-  const news2=async()=>{if(!INFO.ready||!INFO.online||INFO.live)return;try{await channel();const had=licensed();LICENCE.take(await call('recheck'));changed();if(had&&!licensed())toast('Your licence key stopped working here','Settings says why.','See',()=>openApp('settings','licence'));const r=latest();if(r&&S.told!==r.version){S.told=r.version;save();toast(`Upario ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'))}}catch{}};
+  const news2=async()=>{if(!INFO.ready||!INFO.online||INFO.live)return;try{await channel();const had=licensed();await call('recheck',keysOn()?S.first:0).then(LICENCE.take,()=>{});changed();if(had&&!licensed())toast('Your licence key stopped working here','Settings says why.','See',()=>openApp('settings','licence'));const r=latest();if(r&&S.auto&&S.told!==r.version){S.told=r.version;save();toast(`Upario ${r.version} is available`,r.title,'See update',()=>openApp('settings','updates'))}}catch{}};
   setTimeout(news2,20000);setInterval(news2,6*36e5)};
 
 /* ---------- App Depot: real programs, installed and removed by /usr/lib/updraft/helper ---------- */

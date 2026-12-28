@@ -11,7 +11,7 @@ upower power-profiles-daemon brightnessctl acpid
 pipewire-audio pavucontrol gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-libav gstreamer1.0-pipewire
 # Parts of the computer: touchpads, fingerprint readers, light and turn sensors, printers
 xinput libxss1 gir1.2-gudev-1.0 gir1.2-gstreamer-1.0 fprintd libpam-fprintd iio-sensor-proxy onboard gir1.2-atspi-2.0
-cups cups-client cups-ipp-utils cups-filters ipp-usb avahi-daemon libnss-mdns
+cups cups-client cups-ipp-utils cups-filters ipp-usb avahi-daemon libnss-mdns dnsmasq-base
 # Firewall and VPN
 nftables network-manager-openvpn network-manager-strongswan libcharon-extra-plugins libcharon-extauth-plugins zbar-tools
 

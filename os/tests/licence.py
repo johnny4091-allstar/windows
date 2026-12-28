@@ -23,7 +23,7 @@ import {{start}} from {json.dumps(str(WEB / 'dev.mjs'))};
 import {{createInterface}} from 'node:readline';
 const s = await start({{folder: {json.dumps(str(root / 'blobs'))}, env: {{ADMIN_PASSWORD: ''}}}}), k = await import({json.dumps(str(WEB / 'netlify/lib/keys.mts'))}), l = await import({json.dumps(str(WEB / 'netlify/lib/lock.mts'))});
 console.log(s.port);
-for await (const line of createInterface({{input: process.stdin}})) {{const [f, ...a] = JSON.parse(line); console.log(JSON.stringify(await ({{make: k.make, change: k.change, free: l.free, places: l.places, list: k.list, early: async who => {{const [m] = await k.make(who, 1), id = k.id(m.replace(/-/g, '')); await k.store().setJSON('key/' + id, {{...await k.find(id), at: '2026-01-01T00:00:00Z'}}); return m}}}})[f](...a)) ?? 'null')}}
+for await (const line of createInterface({{input: process.stdin}})) {{const [f, ...a] = JSON.parse(line); console.log(JSON.stringify(await ({{make: k.make, change: k.change, free: l.free, places: l.places, list: k.list, trials: l.trials, more: l.more, early: async who => {{const [m] = await k.make(who, 1), id = k.id(m.replace(/-/g, '')); await k.store().setJSON('key/' + id, {{...await k.find(id), at: '2026-01-01T00:00:00Z'}}); return m}}}})[f](...a)) ?? 'null')}}
 """
 web = subprocess.Popen(["node", "--input-type=module", "-e", SITE], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=WEB)
 port = int(web.stdout.readline())
@@ -175,6 +175,40 @@ try:
     same("the same key on a second one stops", (says(o.recheck), says(o.licence)), ("other", "other"))
     before(o, new)
     same("a newer key has to be typed once more", (says(o.recheck), says(o.activate, new), says(o.recheck)), ("again", "active", "active"))
+
+    # One free trial for each computer.
+    import time
+    DAY, now = 864e5, time.time() * 1000
+    days = lambda b: b.trial() and round((b.trial()["ends"] - now) / DAY)
+    t = pc("tryer")
+    same("no trial before anyone asked", t.licence()["trial"], None)
+    same("a trial starts", (t.begin_trial()["trial"] == t.trial(), days(t)), (True, 14))
+    first = t.trial()["start"]
+    (t.CONF / "trial.json").rename(root / "trial.json")
+    t = pc("tryer", disk="DSK-after-reinstall")
+    same("installed again on a new disk, it goes on", (t.trial(), t.begin_trial()["trial"]["start"], days(t)), (None, first, 14))
+    same("the owner sees one", [(x["name"], x["code"]) for x in owner("trials")], [("Sample Tryer 14", t.computer()["code"])])
+    owner("more", owner("trials")[0]["id"], 14)
+    same("14 more days arrive", (days(t), t.recheck(now)["trial"] is not None, days(t)), (14, True, 28))
+    real, t.channel = t.channel, lambda: {**real(), "url": "http://127.0.0.1:9"}
+    same("without internet it still counts", (says(lambda: t.recheck(now)), days(t)), ("The service did not answer. Check your internet connection and try again.", 28))
+    t.channel = real
+    u = pc("copier")
+    u.CONF.mkdir(parents=True, exist_ok=True)
+    for f in ("trial.json", "lock.json"):
+        (u.CONF / f).write_text((root / "tryer/config/updraft" / f).read_text())
+    same("a copied trial does not count", (u.trial(), u.recheck(now - 10 * DAY)["trial"] is not None, days(u)), (None, True, 4))
+    said = json.loads((u.CONF / "trial.json").read_text())
+    (u.CONF / "trial.json").write_text(json.dumps({**said, "body": said["body"].replace("202", "203")}))
+    same("nor a changed one", u.trial(), None)
+    v = pc("veteran")
+    same("one that ended before 0.8 stays ended", (v.recheck(now - 60 * DAY)["trial"]["ends"] < now, days(v)), (True, -46))
+    same("keys that are off ask for no trial", (pc("quiet").recheck(0)["trial"], len(owner("trials"))), (None, 3))
+    same("a buyer has no trial", (pc("laptop", disk="DSK-new-1", net="aa:bb:cc:dd:ee:01").recheck(now)["trial"], len(owner("trials"))), (None, 3))
+    w = pc("early-site")
+    ask = w.ask_lock
+    w.ask_lock = lambda *a, **k: ({"state": "again"}, None)  # what a website from before 0.8 comes down to
+    same("a website that does not know trials yet", w.recheck(now)["trial"], None)
 
     # A maker whose site does not lock keys, such as the older update site or os/maker.
     publish()  # so that the public list has the new keys

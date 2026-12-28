@@ -1,0 +1,190 @@
+#!/usr/bin/python3
+"""Upario's setup, in the system that runs from the drive. It shows setup.html on the whole screen and hands the answers to
+/usr/lib/updraft/installer. It leaves with 0 when the person wants to look around first."""
+import importlib.machinery, importlib.util, json, os, signal, subprocess, sys
+
+loader = importlib.machinery.SourceFileLoader("updraft_shell", os.environ.get("UPDRAFT_SHELL", "/usr/bin/updraft-shell"))
+shell = importlib.util.module_from_spec(importlib.util.spec_from_loader("updraft_shell", loader))
+sys.modules["updraft_shell"] = shell
+loader.exec_module(shell)
+from gi.repository import Gdk, GLib, Gtk
+
+backend, hardware = shell.backend, shell.hardware
+shell.APP_ID = "os.updraft.Setup"
+GB = 1 << 30
+LOG = "/var/log/upario-setup.log"
+INSTALLER = os.environ.get("UPDRAFT_INSTALLER", "pkexec /usr/lib/updraft/installer").split()
+# Keyboards without Latin letters keep an English one beside them. The installer sets up the same.
+OTHER = ("ru", "ua", "gr", "bg", "rs", "il", "ara", "in", "th")
+
+
+class Setup(shell.Shell):
+    job = before = None
+
+    def do_activate(self):
+        if self.overlay:
+            return self.overlay.present()
+        Gtk.Window.set_default_icon_name("updraft")
+        self.hold()
+        self.page()
+        self.main.set_background_color(Gdk.RGBA(.031, .055, .188, 1))
+        w = self.overlay = Gtk.Window(title="Upario setup", decorated=False)
+        w.set_wmclass("updraft-setup", "Updraft-setup")
+        both = Gtk.Overlay()
+        both.add(self.main)
+        w.add(both)
+        w.connect("delete-event", lambda *_: self.leave() or True)
+        screen = Gdk.Screen.get_default()
+        for s in ("size-changed", "monitors-changed"):
+            screen.connect(s, lambda *_: self.fit())
+        self.fit()
+        # Until the page is drawn, it lies under what was on the screen before. Otherwise there would be a white flash after the start-up picture.
+        g = self.area
+        before = Gdk.pixbuf_get_from_window(Gdk.get_default_root_window(), g.x, g.y, g.width, g.height)
+        if before:
+            self.before = Gtk.Image.new_from_pixbuf(before)
+            both.add_overlay(self.before)
+            GLib.timeout_add_seconds(20, self.shown)
+        w.show_all()
+        w.fullscreen()
+        w.present()
+        self.main.grab_focus()
+        self.main.load_uri("updraft://shell/setup.html" + ("?plain" if shell.SOFTWARE else ""))
+
+    def fit(self):
+        d = Gdk.Display.get_default()
+        self.area = g = (d.get_primary_monitor() or d.get_monitor(0)).get_geometry()
+        self.side, self.room = "left", 0
+        self.overlay.move(g.x, g.y)
+        self.overlay.set_default_size(g.width, g.height)
+        # The same size to the eye on a small laptop and on a very sharp screen.
+        self.main.set_zoom_level(max(1, min(3, int(min(g.width / 1280, g.height / 800) * 4) / 4)))
+
+    def shown(self):
+        if self.before:
+            self.before.destroy()
+            self.before = None
+        return False
+
+    def on_create(self, _view, _action):
+        return None
+
+    def leave(self):
+        """Not while it is writing on the disk."""
+        if self.job and self.job.poll() is None:
+            return
+        if self.board:
+            self.board.terminate()
+        self.quit()
+
+    def install(self, plan, how):
+        if how not in ("whole", "hand") or self.job and self.job.poll() is None:
+            raise backend.Problem("The installation is running already.")
+        plan = {**plan, "from": str(backend.CONF), "display": {k: os.environ[k] for k in ("DISPLAY", "XAUTHORITY") if k in os.environ}}
+        self.job = p = subprocess.Popen([*INSTALLER, how], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.pool.submit(self.listen, p, json.dumps(plan), how)
+
+    def listen(self, p, plan, how):
+        end = False
+        say = lambda m: GLib.idle_add(lambda: self.tell(ev="setup", m=m) and False)
+        show = lambda on: GLib.idle_add(lambda: (self.overlay.show_all(), self.overlay.fullscreen(), self.overlay.present()) and False if on else self.overlay.hide())
+        try:
+            p.stdin.write(plan + "\n")
+            p.stdin.flush()
+            if how == "hand":
+                show(False)  # the window that divides the disk needs the screen
+            for line in p.stdout:
+                try:
+                    m = json.loads(line)
+                except ValueError:
+                    continue
+                end = end or any(k in m for k in ("done", "back", "error"))
+                if how == "hand" and "done" in m:
+                    show(True)
+                say(m)
+                if "back" in m:
+                    p.stdin.close()  # only after "done" there is something left to say: restart
+        except OSError:
+            pass
+        p.wait()
+        if how == "hand":
+            show(True)
+        if not end:
+            say({"error": "The installation stopped before it was ready."})
+
+
+def restart(s):
+    try:
+        s.job.stdin.write("restart\n")
+        s.job.stdin.flush()
+    except (AttributeError, OSError, ValueError):
+        backend.power("reboot")
+
+
+def start():
+    """What the questions depend on."""
+    pads = hardware.inputs()
+    touch = bool(hardware.of_kind(pads, "TOUCHSCREEN"))
+    portable = (hardware.number(hardware.SYS + "/class/dmi/id/chassis_type") or 0) in (8, 9, 10, 14, 30, 31, 32) or any(d["sw"] & 1 for d in pads) or bool(hardware.supply())
+    return {"kind": ("touch" if touch and not hardware.of_kind(pads, "KEYBOARD") else "laptop") if portable else "desktop", "touch": touch, "keys": bool(hardware.of_kind(pads, "KEYBOARD")),
+            "zones": backend.run("timedatectl", "list-timezones").split()}
+
+
+def look(*which):
+    """Disks with their partitions inside. Only with NAME among the columns does lsblk put them there; otherwise they are all in one row."""
+    return json.loads(backend.run("lsblk", "-J", "-b", "-o", "NAME,PATH,TYPE,SIZE,RO,MODEL,TRAN,FSTYPE,PARTTYPE,PARTFLAGS,MOUNTPOINTS", *which) or '{"blockdevices":[]}')["blockdevices"]
+
+
+def disks(*which, kind="disk"):
+    """Every disk Upario can go on. The drive it runs from is never one of them."""
+    found = []
+    for d in look(*which):
+        kids = d.get("children") or []
+        inside = lambda l: [x for k in l for x in (k, *inside(k.get("children") or []))]
+        all_ = [d, *inside(kids)]
+        mounts = [m for x in all_ for m in x.get("mountpoints") or [] if m]
+        if d["type"] != kind or d["ro"] or d["size"] < 12 * GB or d["path"].startswith(("/dev/zram", "/dev/fd", "/dev/nbd")) or any(m.startswith(("/run/live", "/lib/live", "/usr/lib/live")) for m in mounts):
+            continue
+        # A disk with Windows has its own small partition on it, or on older computers one that starts. Others with the same kind of files are only storage.
+        own = any((x.get("parttype") or "").lower() == "e3c9e316-0b5c-4db8-817d-f92df00215ae" for x in kids)
+        big = [x for x in kids if x["size"] > 15 * GB and (own or str(x.get("partflags")) == "0x80" or any(str(k.get("partflags")) == "0x80" and k.get("fstype") == "ntfs" for k in kids))]
+        kinds = {x.get("fstype") for x in big}
+        found.append({"path": d["path"], "name": " ".join((d.get("model") or "Disk").replace("_", " ").split()), "size": d["size"], "usb": d.get("tran") == "usb", "parts": len(kids) or int(bool(d.get("fstype"))),
+                      "win": "locked" if "BitLocker" in kinds else "yes" if "ntfs" in kinds else ""})
+    return sorted(found, key=lambda d: d["usb"])
+
+
+def days():
+    try:
+        return int(backend.channel_file("updates.json").get("store", {}).get("trial") or 14)
+    except (backend.Problem, ValueError, TypeError):
+        return 14
+
+
+def keys(layout, variant=""):
+    if not shell.re.fullmatch(r"[a-z]{2,6}", layout) or not shell.re.fullmatch(r"[a-z0-9_-]{0,20}", variant):
+        raise backend.Problem("Unknown keyboard layout.")
+    two = layout in OTHER
+    backend.run("setxkbmap", "-option", "")
+    backend.run("setxkbmap", "-layout", ("us," if two else "") + layout, "-variant", ("," if two else "") + variant, *(["-option", "grp:alt_shift_toggle"] if two else []))
+
+
+def log():
+    try:
+        with open(LOG, "rb") as f:
+            f.seek(max(0, os.path.getsize(LOG) - 6000))
+            return f.read().decode(errors="replace")
+    except OSError:
+        return ""
+
+
+# Only what the questions need.
+plain = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in ("network", "wifi_scan", "wifi_join", "wifi_power", "licence", "activate", "begin_trial")}
+shell.ASYNC = {**plain, "start": lambda s: start(), "disks": lambda s: disks(), "days": lambda s: days(), "keys": lambda s, *a: keys(*a), "clock": lambda s, tz: backend.set_zone(tz),
+               "look": lambda s, dark: backend.theme(dark), "log": lambda s: log(), "power": lambda s, what: restart(s), "board": lambda s, on: s.keyboard(on, on)}
+shell.MAIN = {"install": lambda s, plan, how: s.install(plan, how), "leave": lambda s: s.leave(), "shown": lambda s: s.shown()}
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGINT, signal.SIG_DFL)
+    GLib.set_prgname("updraft-setup")
+    sys.exit(Setup().run([]))
