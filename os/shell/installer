@@ -485,13 +485,24 @@ def disk_only(conf, need, program="/usr/share/calamares", ours="/etc/calamares")
     text = re.sub(r"^sequence:.*?(?=^branding:)", """- id: upario
   module: shellprocess
   config: shellprocess-upario.conf
+- id: begin
+  module: shellprocess
+  config: shellprocess-begin.conf
+- id: done
+  module: shellprocess
+  config: shellprocess-done.conf
 sequence:
 - show: [ partition, summary ]
-- exec: [ partition, mount, unpackfs, luksbootkeyfile, fstab, shellprocess@upario, grubcfg, bootloader, shellprocess@boot, initramfscfg, initramfs, umount ]
+- exec: [ shellprocess@begin, partition, mount, unpackfs, luksbootkeyfile, fstab, shellprocess@upario, grubcfg, bootloader, shellprocess@boot, initramfscfg, initramfs, umount, shellprocess@done ]
+- show: [ finished ]
 """, text, flags=re.M | re.S)
     text = re.sub(r"^quit-at-end:.*$", "quit-at-end: true", text, flags=re.M)
     write(conf + "/settings.conf", text)
     write(conf + "/modules/shellprocess-upario.conf", '---\ni18n:\n  name: "Making your account and adding your programs"\ndontChroot: true\ntimeout: 7200\nscript:\n- "/usr/lib/updraft/installer answers ${ROOT}"\n')
+    # Only when every step went well does it count as installed. The page after it closes the window by itself: without one it stays open for ever.
+    write(conf + "/modules/shellprocess-done.conf", f'---\ni18n:\n  name: "Finishing"\ndontChroot: true\nscript:\n- "mv {NOTE}.user {NOTE}.done"\n')
+    write(conf + "/modules/shellprocess-begin.conf", f'---\ni18n:\n  name: "Preparing the disk"\ndontChroot: true\nscript:\n- "touch {NOTE}.begun"\n')
+    write(conf + "/modules/finished.conf", "---\nrestartNowMode: never\n")
     part = conf + "/modules/partition.conf"
     write(part, re.sub(r"^requiredStorage:.*$", f"requiredStorage: {need / (1 << 30):.1f}", open(part).read(), flags=re.M))
 
@@ -500,7 +511,7 @@ def hand(p):
     """The disk is divided in Calamares. Everything else was answered already, and `answers` puts it in."""
     conf = "/run/updraft/calamares"
     disk_only(conf, p["need"])
-    for f in (NOTE + ".done", NOTE):
+    for f in (NOTE + ".begun", NOTE + ".user", NOTE + ".done", NOTE):
         if os.path.exists(f):
             os.remove(f)
     write(NOTE, json.dumps(p), 0o600)
@@ -509,7 +520,9 @@ def hand(p):
         with open(LOG, "a") as out:
             subprocess.run(["calamares", "-c", conf], env={**ENV, **p["display"], "QT_QPA_PLATFORMTHEME": "gtk3"}, stdout=out, stderr=out)
         if not os.path.exists(NOTE + ".done"):
-            return say(back=True)
+            if not os.path.exists(NOTE + ".begun"):
+                return say(back=True)  # closed without changing anything
+            raise Stop("Upario could not be installed that way. Look at the details, then try again.")
         user = open(NOTE + ".done").read()
         ctypes.CDLL(None).mlockall(3)
         say(pct=100, done=True, user=user.split(" ")[0], later=user.endswith("later"))
@@ -527,7 +540,7 @@ def after(root):
     set_clock()
     got = programs(root, p, user)
     tidy(root)
-    write(NOTE + ".done", user + ("" if got else " later"), 0o600)
+    write(NOTE + ".user", user + ("" if got else " later"), 0o600)
 
 
 def restart():

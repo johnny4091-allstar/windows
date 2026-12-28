@@ -117,12 +117,13 @@ import re
 i.disk_only(str(T / "conf"), i.plan(json.dumps({**GOOD, "need": 20 << 30}))["need"], str(T / "program"), str(HERE.parent / "files/etc/calamares"))
 text = (T / "conf/settings.conf").read_text()
 same("the program finds its own screens and ours", [(T / "conf" / d).is_dir() for d in ("qml/calamares", "branding/default", "branding/updraft", "modules")], [True] * 4)
-same("it asks about the disk and nothing else", re.findall(r"show: *\[(.*)\]", text), [" partition, summary "])
+same("it asks about the disk and nothing else", re.findall(r"show: *\[(.*)\]", text), [" partition, summary ", " finished "])
 same("every step has its settings", [c for c in re.findall(r"config: *(\S+)", text) if not (T / "conf/modules" / c).is_file()], [])
 same("every step is known", [x for x in re.findall(r"shellprocess@(\w+)", text) if f"- id: {x}\n" not in text], [])
 same("it knows how much room the kits need, with a point, or it never offers to go next to Windows", re.findall(r"^requiredStorage: *(.*)$", (T / "conf/modules/partition.conf").read_text(), re.M), ["20.0"])
 same("and without kits", [p["need"], re.findall(r"^requiredStorage: *(.*)$", (HERE.parent / "files/etc/calamares/modules/partition.conf").read_text(), re.M)], [i.NEED, ["12.0"]])
-same("it closes by itself", re.findall(r"^quit-at-end: *(\w+)", text, re.M), ["true"])
+same("it closes by itself, and never restarts on its own", [re.findall(r"^quit-at-end: *(\w+)", text, re.M), (T / "conf/modules/finished.conf").read_text().split()[1:]], [["true"], ["restartNowMode:", "never"]])
+same("the first step says that it began, only the very last that it is installed", [re.findall(r"exec: *\[ (\S+),.* (\S+) \]", text), i.NOTE + ".done" in (T / "conf/modules/shellprocess-done.conf").read_text()], [[("shellprocess@begin", "shellprocess@done")], True])
 
 # ---------- a disk that is a file ----------
 stops("a disk that is not there", i.the_disk, {"disk": "/dev/none", "size": 0})
