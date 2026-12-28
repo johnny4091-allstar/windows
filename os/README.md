@@ -164,7 +164,8 @@ The start menu stays hidden, unless there is another system such as Windows. Hol
 
 - **The PIN** opens the sign-in screen and nothing else. Installing software and changing settings still ask for the password. After five wrong PINs only the password works, until it was used once. `shell/pin` checks it as administrator. Only a scrambled form is stored, and only administrators can read that.
 - **What the screen may show** about a person, such as their picture and next appointment, is written by that person's own desktop, in `/var/lib/updraft/people`. Each person can turn that off in Settings, Account.
-- **Test it** with `sudo python3 os/tests/signin.py`.
+- **On a touch screen** there is a button for a keyboard on the screen (Onboard). With several monitors, the sign-in goes to the one with the mouse.
+- **Test it** with `sudo python3 os/tests/signin.py`. With Xvfb, xdotool and Onboard installed it also types on a screen nobody sees.
 
 ## Moving in from Windows
 
