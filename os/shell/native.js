@@ -17,6 +17,7 @@ Object.assign(ART,{
   video:SVG('#7b478e','#472057',`<rect ${H} x="10.500" y="13.500" width="27" height="21" rx="4"/><path ${W} d="M20.500 18.800v10.400a1.300 1.300 0 0 0 2 1.100l8.300-5.200a1.300 1.300 0 0 0 0-2.200l-8.300-5.200a1.300 1.300 0 0 0-2 1.100Z"/>`),
   pdf:SVG('#c0483a','#7c2218',`<path ${W} d="M14.500 14a3 3 0 0 1 3-3h9.300l6.700 6.700V34a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3Z"/><path fill="none" stroke="#7c2218" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" d="M19 24.500h10M19 29h10M19 33h6"/>`),
   shot:SVG('#2f7d5a','#14452f',`<path ${W} d="M12 19.500a3 3 0 0 1 3-3h3l1.600-2.600a2 2 0 0 1 1.700-.9h5.400a2 2 0 0 1 1.700.9l1.600 2.600h3a3 3 0 0 1 3 3V32a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3Z"/><circle cx="24" cy="25.500" r="5" fill="#14452f"/>`),
+  osk:SVG('#5a6b8c','#2b364f',`<rect ${W} x="8.500" y="14" width="31" height="20" rx="4"/><path fill="none" stroke="#2b364f" stroke-width="2.600" stroke-linecap="round" d="M14.500 20h.1M20.800 20h.1M27.100 20h.1M33.400 20h.1M14.500 24.500h.1M20.800 24.500h.1M27.100 24.500h.1M33.400 24.500h.1M18.500 29h11"/>`),
   setup:SVG('#2f78ff','#1c33c4',`<path ${L} opacity=".5" stroke-width="3" d="M13 29.500V32a3.500 3.500 0 0 0 3.500 3.500h15A3.500 3.500 0 0 0 35 32v-2.500"/><path ${L} stroke-width="3.400" d="M24 12.500V28M17.500 21.700 24 28.200l6.500-6.500"/>`)});
 Object.assign(APPS,{
   files:{t:'Files',d:'Your files and folders',prog:'thunar.desktop'},
@@ -27,9 +28,10 @@ Object.assign(APPS,{
   pdf:{t:'Documents',d:'Read PDF files',prog:'atril.desktop'},
   term:{t:'Terminal',d:'Type commands',prog:'xfce4-terminal.desktop'},
   shot:{t:'Screenshot',d:'Capture the screen',prog:'xfce4-screenshooter.desktop'},
+  osk:{t:'On-screen Keyboard',d:'Type with the mouse or a touch screen',prog:'onboard.desktop'},
   setup:{t:'Install Upario',d:'Put Upario on this computer',prog:'updraft-install.desktop'}});
 for(const k of ['lift','identity','desk'])delete APPS[k];
-ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','share','guard','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','activity','drift','tide','ridge',...MORE);
+ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','share','guard','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','osk','activity','drift','tide','ridge',...MORE);
 PIN.splice(0,PIN.length,'files','web','settings','store','share','games','notes','calendar');
 CORE.splice(0,CORE.length,'settings','store','activity');APPS.activity.c='tools';
 APPS.notes.d='Quick notes, saved as you type';

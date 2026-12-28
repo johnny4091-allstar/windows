@@ -462,7 +462,7 @@ class SignIn:
         foot = Gtk.Box(spacing=round(2 * k), halign=Gtk.Align.END, valign=Gtk.Align.END, margin_end=max(0, round(min(64 * k, r.width * .05)) - edge), margin_bottom=round(44 * k) - edge)
         self.foot = {}
         L = self.light
-        tools = [("keyboard", "Close the keyboard" if self.board else "Keyboard on the screen", lambda: self.keys())] if self.board or self.touch() else []
+        tools = [("keyboard", "Close the keyboard" if self.board else "Keyboard on the screen", lambda: self.keys())] if self.board or shutil.which("onboard") else []
         if self.board:  # little room: only the way to close it, in the corner at the top
             foot.set_property("valign", Gtk.Align.START)
             foot.set_property("margin-top", round(24 * k))
@@ -723,10 +723,6 @@ class SignIn:
 
     def signed_in(self):
         return [p.login for p in self.people if getattr(p, "inside", lambda: False)()]
-
-    def touch(self):
-        s = self.win.get_display().get_default_seat()
-        return bool(s.get_capabilities() & Gdk.SeatCapabilities.TOUCH) and bool(shutil.which("onboard"))
 
     def keys(self, on=None):
         """The keyboard on the screen, at the bottom of this one."""

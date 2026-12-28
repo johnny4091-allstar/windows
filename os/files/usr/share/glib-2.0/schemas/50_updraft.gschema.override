@@ -6,10 +6,10 @@ system-theme-tracking-enabled=false
 show-status-icon=false
 show-tooltips=false
 key-label-font='Outfit'
-start-minimized=true
+start-minimized=false
 
 [org.onboard.auto-show]
-enabled=true
+enabled=false
 hide-on-key-press=true
 tablet-mode-detection-enabled=false
 reposition-method-floating='none'

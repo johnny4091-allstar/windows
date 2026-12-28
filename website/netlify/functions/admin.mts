@@ -2,7 +2,7 @@
 import type {Config, Context} from '@netlify/functions';
 import {arrived, change, list, make, send, setShop, shop, tidyWho} from '../lib/keys.mts';
 import {free, more, places, trials} from '../lib/lock.mts';
-import {CURS, each, hook, hooked, mode, money, orders, payBack, Refused, sale, setSale, siteOf} from '../lib/pay.mts';
+import {CURS, money, orders, payBack, ready as wake, Refused, sale, setSale, siteOf, stands} from '../lib/pay.mts';
 import {about, canGet} from '../lib/file.mts';
 import {enter, inside, ours, out, ready} from '../lib/door.mts';
 
@@ -11,9 +11,9 @@ const no = (message: string, status = 400) => say({error: message}, status);
 
 // Every key, with the computer it is locked to.
 const all = async () => {const [keys, pcs] = await Promise.all([list(), places()]); return keys.map(k => ({...k, ...pcs[k.id]}));};
-// How the shop stands: which money it takes, whether Stripe knows where to call, and whether buyers can get the download.
+// How the shop stands: which ways to pay are connected, and whether buyers can get the download.
 const buying = (req: Request) => siteOf(req) + '/buy/';
-const till = async (req: Request) => {const s = await sale(), m = mode(); return {...s, mode: m, hook: !!m && await hooked(siteOf(req)), token: canGet(), file: await about()};};
+const till = async (req: Request) => {const [s, ways, file] = await Promise.all([sale(), stands(siteOf(req)), about()]); return {...s, ways, token: canGet(), file};};
 
 export default async (req: Request, context: Context) => {
   const what = context.params.what, post = req.method === 'POST';
@@ -77,16 +77,16 @@ export default async (req: Request, context: Context) => {
     return say({shop: await shop(), sale: await till(req), sent: await send()});
   }
   if (post && what === 'open') {
-    const s = await sale(), on = body.on === true;
+    const s = await sale(), on = body.on === true, modes = Object.values(await stands(siteOf(req))).map(w => w.mode), live = modes.includes('live');
     if (on) {
-      if (!mode()) return no('First connect the shop to Stripe.');
-      if (!each(s, 1)) return no('First save a price.');
-      if (mode() === 'live' && !s.mail) return no('First save an email address where buyers can reach you.');
-      if (mode() === 'live' && !await about()) return no('First connect the download. Otherwise people pay and cannot get Upario.');
-      try { await hook(siteOf(req)); } catch (e) { if (!(e instanceof Refused)) throw e; return no('Stripe says: ' + e.message, 502); }
+      if (!modes.some(Boolean)) return no('First connect PayPal or Stripe.');
+      if (!s.cents) return no('First save a price.');
+      if (live && !s.mail) return no('First save an email address where buyers can reach you.');
+      if (live && !await about()) return no('First connect the download. Otherwise people pay and cannot get Upario.');
+      try { await wake(siteOf(req)); } catch (e) { if (!(e instanceof Refused)) throw e; return no(e.message, 502); }
     }
     // Test money never opens the shop for others. It only makes everything ready for the owner to try.
-    const open = on && mode() === 'live'; await setSale({...s, open});
+    const open = on && live; await setSale({...s, open});
     const was = await shop(), page = buying(req); await setShop({...was, url: open ? page : was.url === page ? '' : was.url});
     return say({shop: await shop(), sale: await till(req), sent: await send()});
   }

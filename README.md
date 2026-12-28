@@ -88,7 +88,8 @@ It is dawn on the screen in the morning and night at night, with the time, the w
 Settings opens with a picture of the computer and a list of every part Upario found in it. Each part gets the settings it needs, and what a computer does not have is not shown.
 
 - **Laptops:** touchpad, keyboard lights, camera with an off switch, fingerprint sign-in, battery care and what closing the lid does.
-- **Touchscreens and folding laptops:** tablet mode with bigger buttons, and a keyboard on the screen.
+- **Touchscreens and folding laptops:** tablet mode with bigger buttons, and a keyboard on the screen that comes up when you press a text box.
+- **Keyboard on the screen:** opens from the menu on every computer, and from the taskbar on a touchscreen.
 - **At a desk:** second screens, faster refresh rates, speakers and headphones, printers, and the NVIDIA driver with one button.
 
 The special keys for sound, brightness and the touchpad show what they did, and the power button asks before it switches off.

@@ -4,14 +4,22 @@ Object.assign(PARTS,{real:true,printers:null,d:{kind:'desktop',live:false,model:
 {
 const P=PARTS,button=(label,data)=>`<button class="btn" ${data}>${label}</button>`,line=(...b)=>`<div class="row">${b.join('')}</div>`;
 P.more={pc:()=>{const f=P.fetch;return P.d.lacks?.length?`<div class="box hwneed hwlacks"><h4>This version is still getting some parts</h4>${f?.busy?`<div class="bar"><i data-pct style="width:${f.pct}%"></i></div><p class="soft" data-ptext>${esc(f.text||'Starting')}</p>`:'<p>They arrive by themselves when you are online. Until then, printing and the camera test can be missing.</p><button class="btn p" data-hw="fetch">Get them now</button>'}${f?.msg?`<p class="msg bad">${esc(f.msg)}</p>`:''}</div>`:''},display:()=>line(button('Resolution and position','data-run="xfce-display-settings.desktop"')),sound:()=>INFO.has.sound?line(button('Volume of each program','data-run="org.pulseaudio.pavucontrol.desktop"')):'',
- power:()=>line(button('Sleep','data-pw="sleep"'),button('Restart','data-pw="boot"'),button('Shut down','data-pw="off"')),touch:()=>P.d.now.osk?line(button('Show the keyboard now','data-hw="board"')):'',
+ power:()=>line(button('Sleep','data-pw="sleep"'),button('Restart','data-pw="boot"'),button('Shut down','data-pw="off"')),touch:()=>there('onboard.desktop')?line(button('Show the keyboard now','data-hw="board"')):'',
+ input:()=>there('onboard.desktop')?`<div class="group">${opt('Keyboard on the screen','Type with the mouse or a finger, in every program',button('Show or hide','data-hw="board"'))}</div>`:'',
  print:()=>there('system-config-printer.desktop')?line(button('Older printers','data-run="system-config-printer.desktop"')):'<p class="soft">Printers from before about 2012 can need a driver. App Depot has them, under Printers.</p>'};
 
 /* ---------- reading the computer ---------- */
 let turn=0,known=false;
 const read=async(fresh=false)=>{const mine=++turn,d=await call('parts',fresh).catch(e=>{console.error('parts: '+e.message);return null});if(!d||mine!==turn)return;const was=P.d;P.d=d;S.saver=d.now.mode==='save';if(known)tellNew(was,d);known=true;board();P.changed();return d};
-/* The keyboard on the screen runs while the computer is used as a tablet. */
-let up=false;const board=(show=false)=>{const n=P.d.now,want=P.d.touch&&n.osk&&(n.tablet||show||!P.d.keys);document.body.classList.toggle('typing',!!want);if(want!==up||show){up=want;call('keyboard',want,show).catch(()=>{})}};
+/* The keyboard on the screen. While the computer is used as a tablet it comes up when a text box is pressed.
+   Everybody can also open it, from the menu, Settings or the taskbar. Then it stays until it is closed. */
+let how='off',hand=false;
+const board=(again=false)=>{const n=P.d.now,want=hand?'stay':P.d.touch&&n.osk&&(n.tablet||!P.d.keys)?'auto':'off',on=want!=='off'||P.d.touch&&n.osk&&there('onboard.desktop');
+ document.body.classList.toggle('typing',want!=='off');if(P.board!==on){P.board=on;statusBar()}
+ if(want===how&&!again)return;how=want;return call('keyboard',want).catch(e=>{if(!hand)return;hand=false;toast('The keyboard did not open',e.message);board()})};
+const keysUp=async on=>{hand=on??!await call('keyboard','look').catch(()=>false);return board(true)};
+{const o=openApp;openApp=(id,arg)=>id==='osk'||id==='onboard.desktop'?(hide(),seen('osk'),keysUp(true)):o(id,arg)}
+{const p=$('#pill'),c=p.onclick;p.onclick=e=>{if(!e.target.closest('[data-board]'))return c(e);hide();keysUp()}}
 const fresh=(a,b)=>b.filter(x=>!a.includes(x));
 const tellNew=(a,b)=>{for(const m of fresh(a.mouse,b.mouse))toast('Mouse is ready',b.pad&&b.now.mouseoff?'The touchpad is off until you unplug it.':m,'Settings',()=>openApp('settings','input'));
  if(b.pad&&b.now.mouseoff&&a.mouse.length&&!b.mouse.length)toast('Mouse unplugged','The touchpad is on again.');
@@ -29,7 +37,7 @@ P.set=(k,v)=>{if(k==='fplock'||k==='fpask')return void call('finger_use',k==='fp
 P.do=async k=>{const[a,i]=k.split(':'),p=P.printers?.[i];
  if(a==='look')return void work('look',()=>read(true));
  if(a==='test')return P.camera?film(false):film(true);
- if(a==='board')return board(true);
+ if(a==='board')return keysUp();
  if(a==='finger'){const n=await work('finger',()=>call('finger',true));if(n){P.touches={n:0,of:n};P.changed()}return}
  if(a==='stop'){P.touches=null;P.changed();return void ask('finger',false)}
  if(a==='nofinger'){await work('finger',()=>call('forget_fingers'));for(const w of ['lock','ask'])await call('finger_use',w,false).catch(()=>{});return void read()}
