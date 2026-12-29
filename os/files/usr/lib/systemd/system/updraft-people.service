@@ -1,0 +1,12 @@
+[Unit]
+Description=Tell the sign-in screen who has a PIN or a fingerprint
+Documentation=file:/usr/lib/updraft/pin
+After=local-fs.target
+Before=display-manager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/updraft/pin people
+# The sign-in screen comes right after this, so it may never wait for it.
+TimeoutStartSec=8
+Nice=-5

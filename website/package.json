@@ -2,7 +2,7 @@
   "name": "upario-website",
   "private": true,
   "type": "module",
-  "scripts": { "build": "node build.mjs", "dev": "node dev.mjs", "test": "node test.mjs" },
+  "scripts": { "build": "node build.mjs", "dev": "node dev.mjs", "test": "node test.mjs && node test-shop.mjs" },
   "dependencies": { "@netlify/blobs": "^11.1.15" },
   "devDependencies": { "@netlify/functions": "^7.1.1" }
 }

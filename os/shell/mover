@@ -1,0 +1,471 @@
+#!/usr/bin/python3 -I
+"""Move in: copies the things of one person from Windows. It runs as the person at this computer, reads the old disk and never writes to it.
+  mover look FOLDER     what is there, as one line of JSON for each step
+  mover copy            {"from": folder, "things": [...]} comes in on standard input
+  mover marks           puts bookmarks that are still waiting into Firefox
+Every file is read back from this disk after copying and compared. Nothing that is here already is overwritten: the same file is left alone, a
+different one with the same name gets a number. Started again after an interruption, it goes on with what is missing."""
+import errno, hashlib, json, os, re, shutil, signal, socket, sqlite3, stat, struct, subprocess, sys, time
+from pathlib import Path
+
+HOME = Path.home()
+STATE = Path(os.environ.get("XDG_STATE_HOME") or HOME / ".local/state") / "updraft"
+STAGE, MARKS = STATE / "moving", STATE / "bookmarks.json"
+SKIP = {"desktop.ini", "thumbs.db", "ehthumbs.db", "$recycle.bin", "system volume information", ".ds_store"}
+KNOWN = {"Documents": ("docs", "DOCUMENTS"), "Pictures": ("pics", "PICTURES"), "Music": ("media", "MUSIC"), "Videos": ("media", "VIDEOS"), "Desktop": ("desk", "DESKTOP"), "Downloads": ("desk", "DOWNLOAD")}
+INNER = {"appdata", "application data", "cookies", "local settings", "my documents", "nethood", "printhood", "recent", "sendto", "start menu", "templates", "links", "searches", "favorites", "3d objects", "intelgraphicsprofiles", "microsoftedgebackups", "tracing"}
+say = lambda **m: print(json.dumps(m), flush=True)
+
+
+def folder(name):
+    out = subprocess.run(["xdg-user-dir", name], capture_output=True, text=True).stdout.strip() if shutil.which("xdg-user-dir") else ""
+    return Path(out) if out and Path(out) != HOME else HOME / {"DOCUMENTS": "Documents", "PICTURES": "Pictures", "MUSIC": "Music", "VIDEOS": "Videos", "DESKTOP": "Desktop", "DOWNLOAD": "Downloads"}[name]
+
+
+# ---------- what there is ----------
+def ls(d):
+    try:
+        return sorted(os.scandir(d), key=lambda e: e.name)
+    except OSError:
+        return []
+
+
+def places(person):
+    """Where each thing is on the old disk, and where it goes: (thing, from, to)."""
+    here = {n: folder(x) for n, (_, x) in KNOWN.items()}
+    out, extra = [], here["Documents"] / "From Windows"
+    for e in ls(person):
+        if e.is_symlink() and not cloud(e.path) or e.name.startswith((".", "$")) or e.name.lower() in INNER:
+            continue
+        if e.is_dir() and e.name in KNOWN:
+            out.append((KNOWN[e.name][0], e.path, here[e.name]))
+        elif e.is_dir() and re.match(r"OneDrive( - .+)?$", e.name):
+            for s in ls(e.path):  # many computers keep Documents and Pictures in here
+                if s.is_symlink() and not cloud(s.path) or s.name.startswith("."):
+                    continue
+                if s.is_dir() and s.name in KNOWN:
+                    out.append((KNOWN[s.name][0], s.path, here[s.name]))
+                else:
+                    out.append(("rest", s.path, extra / e.name / s.name))
+        elif not re.match(r"ntuser", e.name, re.I) and e.name.lower() not in SKIP:
+            out.append(("rest", e.path, extra / e.name))
+    return out
+
+
+def cloud(path):
+    """The older disk driver shows what OneDrive keeps as links that lead nowhere."""
+    try:
+        return bool(re.match(r"unsupported reparse (tag|point)( 0x9000.01a)?$", os.readlink(path), re.I))
+    except OSError:
+        return False
+
+
+def online(path, st):
+    """OneDrive keeps some files only on the internet. On the disk there is just their name."""
+    if stat.S_ISLNK(st.st_mode):
+        return True
+    if not st.st_size:
+        return False
+    try:
+        a = struct.unpack("<I", os.getxattr(path, "system.ntfs_attrib", follow_symlinks=False)[:4])[0]
+        return bool(a & 0x400000 or a & 0x1000 and st.st_blocks == 0)
+    except (OSError, struct.error):
+        return st.st_blocks == 0 and st.st_size > 4096
+
+
+def files(src, to):
+    """Every file below, with its place here."""
+    todo = [(str(src), Path(to))]
+    while todo:
+        s, t = todo.pop()
+        try:
+            st = os.lstat(s)
+        except OSError:
+            yield s, t, None
+            continue
+        if stat.S_ISDIR(st.st_mode):
+            try:
+                l = sorted(os.scandir(s), key=lambda e: e.name, reverse=True)
+            except OSError:
+                yield s, t, None
+                continue
+            todo += [(e.path, t / fits(e.name)) for e in l if e.name.lower() not in SKIP and not e.name.startswith("~$")]
+        elif stat.S_ISREG(st.st_mode) or stat.S_ISLNK(st.st_mode) and cloud(s):
+            yield s, t, st
+
+
+def fits(name):
+    """Windows counts letters, this system counts bytes: a long name in another script can be too long."""
+    b = os.fsencode(name)
+    if len(b) <= 240:
+        return name
+    stem, ext = os.path.splitext(name)
+    ext = ext if len(os.fsencode(ext)) < 20 else ""
+    tag = "~" + hashlib.blake2b(b, digest_size=3).hexdigest()
+    while len(os.fsencode(stem + tag + ext)) > 240:
+        stem = stem[:-1]
+    return stem + tag + ext
+
+
+# ---------- bookmarks, wallpaper and programs ----------
+CHROMES = (("Chrome", "Local/Google/Chrome/User Data"), ("Edge", "Local/Microsoft/Edge/User Data"), ("Brave", "Local/BraveSoftware/Brave-Browser/User Data"), ("Vivaldi", "Local/Vivaldi/User Data"), ("Opera", "Roaming/Opera Software/Opera Stable"))
+
+
+def tidy(nodes, get, deep=0):
+    out = []
+    for n in nodes if deep < 30 else []:
+        title, url, kids = get(n)
+        title = (title or "")[:300]
+        if kids is not None:
+            c = tidy(kids, get, deep + 1)
+            if c:
+                out.append({"t": title or "Folder", "c": c})
+        elif isinstance(url, str) and re.match(r"https?://", url) and len(url) < 4000:
+            out.append({"t": title or url, "u": url})
+    return out
+
+
+many = lambda l: sum(many(x["c"]) if "c" in x else 1 for x in l)
+
+
+def bookmarks(person):
+    """One entry per browser: what was on its bar, and the others."""
+    out = []
+    for name, d in CHROMES:
+        top = Path(person, "AppData", d)
+        for f in [top / "Bookmarks", *sorted(top.glob("*/Bookmarks"))]:
+            try:
+                r = json.loads(f.read_text(encoding="utf-8"))["roots"]
+                get = lambda n: (n.get("name"), n.get("url"), n.get("children", []) if n.get("type") == "folder" else None)
+                b = {"from": name, "bar": tidy(r.get("bookmark_bar", {}).get("children", []), get), "other": tidy([c for k in ("other", "synced") for c in r.get(k, {}).get("children", [])], get)}
+            except (OSError, ValueError, KeyError, AttributeError, TypeError):
+                continue
+            if b["bar"] or b["other"]:
+                out.append(b)
+    for f in sorted(Path(person, "AppData/Roaming/Mozilla/Firefox/Profiles").glob("*/places.sqlite")):
+        try:
+            b = {"from": "Firefox", **old_firefox(f)}
+        except (OSError, sqlite3.Error):
+            continue
+        if b["bar"] or b["other"]:
+            out.append(b)
+    return sorted(out, key=lambda b: -many(b["bar"] + b["other"]))
+
+
+def old_firefox(f):
+    STATE.mkdir(parents=True, exist_ok=True)
+    copy = STATE / "old-places.sqlite"
+    for end in ("", "-wal"):
+        if Path(str(f) + end).exists():
+            shutil.copyfile(str(f) + end, str(copy) + end)
+    db = sqlite3.connect(copy)
+    try:
+        rows = db.execute("SELECT b.id, b.parent, b.type, b.title, p.url, b.guid FROM moz_bookmarks b LEFT JOIN moz_places p ON p.id = b.fk ORDER BY b.parent, b.position").fetchall()
+    finally:
+        db.close()
+        for p in STATE.glob("old-places.sqlite*"):
+            p.unlink()
+    kids, root = {}, {}
+    for i, parent, kind, title, url, guid in rows:
+        kids.setdefault(parent, []).append((i, kind, title, url))
+        root[guid] = i
+    get = lambda n: (n[2], n[3], kids.get(n[0], []) if n[1] == 2 else None)
+    below = lambda g: tidy(kids.get(root.get(g), []), get)
+    return {"bar": below("toolbar_____"), "other": below("menu________") + below("unfiled_____") + below("mobile______")}
+
+
+def wallpaper(person):
+    f = Path(person, "AppData/Roaming/Microsoft/Windows/Themes/TranscodedWallpaper")
+    try:
+        with open(f, "rb") as o:
+            head = o.read(8)
+    except OSError:
+        return None, ""
+    return f, ".jpg" if head[:2] == b"\xff\xd8" else ".png" if head[:4] == b"\x89PNG" else ""
+
+
+def programs(person):
+    """What the Start menu had, for every person and for this one."""
+    top = Path(person).parent.parent
+    names = set()
+    for d in (top / "ProgramData/Microsoft/Windows/Start Menu/Programs", Path(person, "AppData/Roaming/Microsoft/Windows/Start Menu/Programs")):
+        for base, dirs, l in os.walk(d):
+            dirs[:] = [x for x in dirs if x.lower() not in ("accessibility", "accessories", "administrative tools", "system tools", "windows powershell", "maintenance", "startup")]
+            names |= {f[:-4] for f in l if f.lower().endswith((".lnk", ".url")) and not re.search(r"uninstall|read ?me|help|manual|website|license|release notes|setup", f, re.I)}
+    # Programs from the Microsoft Store are not in there, but their folders have a name.
+    names |= {re.split(r"[._]", e.name, maxsplit=1)[1].split("_")[0] for e in ls(Path(person, "AppData/Local/Packages")) if "_" in e.name and "." in e.name and not e.name.startswith(("Microsoft.Windows", "MicrosoftWindows", "windows."))}
+    return sorted(names, key=str.lower)[:600]
+
+
+def look(person):
+    if not os.path.isdir(person):
+        return say(ev="gone")
+    n, at = {k: [0, 0, 0] for k in ("docs", "pics", "media", "desk", "rest")}, time.monotonic()
+    for k, src, to in places(person):
+        for s, _t, st in files(src, to):
+            if st is None:
+                continue
+            c = n[k]
+            if online(s, st):
+                c[2] += 1
+            else:
+                c[0], c[1] = c[0] + 1, c[1] + st.st_size
+            if time.monotonic() - at > .3:
+                at = time.monotonic()
+                say(ev="count", files=sum(x[0] for x in n.values()))
+    b, (wall, kind) = bookmarks(person), wallpaper(person)
+    rest = [Path(s).name for k, s, _ in places(person) if k == "rest"]
+    v = os.statvfs(HOME)
+    say(ev="look", things={k: {"files": c[0], "bytes": c[1], "away": c[2]} for k, c in n.items()}, rest=rest[:20], marks=sum(many(x["bar"] + x["other"]) for x in b), browsers=sorted({x["from"] for x in b}), wall=bool(kind), progs=programs(person), free=v.f_bavail * v.f_frsize)
+
+
+# ---------- copying ----------
+class Full(Exception):
+    pass
+
+
+def digest(path, fresh=False):
+    h = hashlib.blake2b()
+    with open(path, "rb") as f:
+        if fresh:  # what is still in memory says nothing about the disk
+            os.posix_fadvise(f.fileno(), 0, 0, os.POSIX_FADV_DONTNEED)
+        while d := f.read(1 << 20):
+            h.update(d)
+    return h.digest()
+
+
+class Copy:
+    def __init__(self, total, of):
+        self.total, self.of, self.done, self.n = total, of, 0, 0
+        self.copied, self.same, self.both, self.away, self.bad = 0, 0, 0, 0, []
+        self.batch, self.size, self.at, self.now, self.made = [], 0, 0, "", 0
+
+    def tell(self, soon=False):
+        if soon or time.monotonic() - self.at > .25:
+            self.at = time.monotonic()
+            say(ev="go", done=self.done, total=self.total, files=self.n, of=self.of, now=self.now)
+
+    def twin(self, src, st, to):
+        """Is this very file here already? Then there is nothing to do."""
+        t = os.lstat(to)
+        return stat.S_ISREG(t.st_mode) and t.st_size == st.st_size and (abs(t.st_mtime - st.st_mtime) < 2.1 or digest(src) == digest(to))
+
+    def one(self, src, to, st):
+        if online(src, st):
+            self.away += 1
+            return
+        self.n += 1
+        base, i, both = to, 1, False
+        while os.path.lexists(to) or any(b[1] == to for b in self.batch):
+            if os.path.lexists(to) and self.twin(src, st, to):
+                self.same += 1
+                self.done += st.st_size
+                return self.tell()
+            both, i = True, i + 1
+            to = base.with_name(f"{base.stem} ({i}){base.suffix}")
+        self.made += 1
+        part, h = STAGE / str(self.made), hashlib.blake2b()
+        with open(src, "rb") as f, open(part, "wb") as o:
+            while d := f.read(1 << 20):
+                h.update(d)
+                o.write(d)
+                self.done += len(d)
+                self.tell()
+        self.batch.append((part, to, st, h.digest(), both, src))
+        self.size += st.st_size
+        if self.size > 1 << 28 or len(self.batch) >= 400:
+            self.settle()
+
+    def settle(self):
+        """Onto the disk, read back, compared, and only then into its place."""
+        batch, self.batch, self.size = self.batch, [], 0
+        os.sync()
+        for part, to, st, want, both, src in batch:
+            if digest(part, fresh=True) != want:
+                shutil.copyfile(src, part)
+                os.sync()
+                if digest(part, fresh=True) != digest(src, fresh=True):
+                    self.fail(src, "The copy is not like the original.")
+                    part.unlink()
+                    continue
+            try:
+                to.parent.mkdir(parents=True, exist_ok=True)
+                os.utime(part, ns=(st.st_mtime_ns, st.st_mtime_ns))
+                shutil.move(part, to)
+                self.copied += 1
+                self.both += both
+            except OSError as e:
+                if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                    raise Full
+                self.fail(src, e.strerror)
+                part.unlink(missing_ok=True)
+
+    def fail(self, src, why):
+        self.bad.append((src, why or "It could not be read."))
+
+
+def clean():
+    shutil.rmtree(STAGE, ignore_errors=True)
+
+
+def copy(person, things):
+    clean()
+    STAGE.mkdir(parents=True)
+    say(ev="go", done=0, total=0, files=0, of=0, now="")
+    todo = [(k, s, t, st) for k, src, to in places(person) if k in things for s, t, st in files(src, to)]
+    c = Copy(sum(st.st_size for *_, st in todo if st), sum(st is not None for *_, st in todo))
+    wall = None
+    try:
+        for k, s, t, st in todo:
+            c.now = k
+            try:
+                if st is None:
+                    raise OSError(errno.EIO, "It could not be read.")
+                c.one(s, t, st)
+            except OSError as e:
+                if e.errno in (errno.ENOSPC, errno.EDQUOT):
+                    raise Full
+                if not os.path.isdir(person) or not os.listdir(person):
+                    c.settle()
+                    return say(ev="gone", copied=c.copied)
+                c.fail(s, e.strerror)
+        c.settle()
+    except Full:
+        clean()
+        return say(ev="full", copied=c.copied)
+    if "web" in things and (b := bookmarks(person)):
+        MARKS.write_text(json.dumps(b))
+    f, kind = wallpaper(person)
+    if "wall" in things and kind:
+        wall = folder("PICTURES") / ("Old wallpaper" + kind)
+        wall.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(f, wall)
+    note = None
+    if c.bad:
+        note = folder("DOCUMENTS") / "Not copied from Windows.txt"
+        note.parent.mkdir(parents=True, exist_ok=True)
+        note.write_text("These files could not be copied. They are still on the old disk.\n\n" + "\n".join(f"{os.path.relpath(s, person)}: {w}" for s, w in c.bad) + "\n", encoding="utf-8", errors="replace")
+    clean()
+    c.done = c.total
+    c.tell(True)
+    say(ev="done", copied=c.copied, same=c.same, both=c.both, away=c.away, bad=len(c.bad), note=str(note) if note else None, wall=str(wall) if wall else None, bytes=c.total, marks=MARKS.exists())
+
+
+# ---------- bookmarks into Firefox ----------
+PUT = """const [all, done] = [arguments[0], arguments[arguments.length - 1]];
+(async () => {
+  const { PlacesUtils } = ChromeUtils.importESModule("resource://gre/modules/PlacesUtils.sys.mjs"), B = PlacesUtils.bookmarks; let n = 0, bar = false;
+  const inside = async (parent, title) => { for (let i = 0; ; i++) { const x = await B.fetch({ parentGuid: parent, index: i }); if (!x) break; if (x.type === B.TYPE_FOLDER && x.title === title) return x.guid } return (await B.insert({ parentGuid: parent, type: B.TYPE_FOLDER, title })).guid };
+  const news = async l => { const o = []; for (const x of l) { if (x.c) { const c = await news(x.c); if (c.length) o.push({ t: x.t, c }) } else { let u; try { u = new URL(x.u).href } catch { continue } if (!await B.fetch({ url: u })) o.push({ t: x.t, u }) } } return o };
+  const put = async (l, parent) => { for (const x of l) if (x.c) await put(x.c, await inside(parent, x.t)); else if (!await B.fetch({ url: x.u })) { await B.insert({ parentGuid: parent, title: x.t, url: x.u }); n++ } };
+  for (const [i, b] of all.entries()) {
+    const first = await news(b.bar); if (first.length) { await put(first, i ? await inside(B.toolbarGuid, b.from) : B.toolbarGuid); bar = true }
+    const rest = await news(b.other); if (rest.length) await put(rest, await inside(B.menuGuid, "From " + b.from));
+  }
+  if (bar && !Services.prefs.prefHasUserValue("browser.toolbars.bookmarks.visibility")) Services.prefs.setStringPref("browser.toolbars.bookmarks.visibility", "always");
+  done({ n });
+})().catch(e => done({ error: String(e) }));"""
+
+
+def in_use():
+    return subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "firefox.*|firefox-esr"], capture_output=True).returncode == 0
+
+
+class Fox:
+    """Firefox itself puts the bookmarks in, without showing a window, so its own files stay in order."""
+
+    def __init__(self):
+        self.p = subprocess.Popen(["firefox-esr", "--headless", "--marionette", "--remote-allow-system-access", "about:blank"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        self.n, until = 0, time.monotonic() + 60
+        while True:
+            try:
+                self.s = socket.create_connection(("127.0.0.1", 2828), 2)
+                break
+            except OSError:
+                if time.monotonic() > until or self.p.poll() is not None:
+                    raise RuntimeError("Firefox did not start")
+                time.sleep(.3)
+        self.s.settimeout(120)
+        self.f = self.s.makefile("rb")
+        self.read()
+
+    def read(self):
+        n = b""
+        while (c := self.f.read(1)) != b":":
+            if not c:
+                raise RuntimeError("Firefox went away")
+            n += c
+        return json.loads(self.f.read(int(n)))
+
+    def ask(self, name, **a):
+        self.n += 1
+        d = json.dumps([0, self.n, name, a]).encode()
+        self.s.sendall(str(len(d)).encode() + b":" + d)
+        _, _, bad, good = self.read()
+        if bad:
+            raise RuntimeError(bad.get("message", "?"))
+        return good
+
+    def quit(self):
+        try:
+            self.ask("Marionette:Quit", flags=["eAttemptQuit"])
+            self.p.wait(20)
+        except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+            os.killpg(self.p.pid, signal.SIGTERM)
+            self.p.wait(20)
+
+
+def page(all):
+    """For any browser, when Firefox cannot take them by itself."""
+    e = lambda s: s.replace("&", "&amp;").replace("<", "&lt;").replace('"', "&quot;")
+    put = lambda l: "<DL><p>\n" + "".join(f"<DT><H3>{e(x['t'])}</H3>\n{put(x['c'])}" if "c" in x else f'<DT><A HREF="{e(x["u"])}">{e(x["t"])}</A>\n' for x in l) + "</DL><p>\n"
+    f = folder("DOCUMENTS") / "Bookmarks from Windows.html"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text('<!DOCTYPE NETSCAPE-Bookmark-file-1>\n<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">\n<TITLE>Bookmarks</TITLE>\n<H1>Bookmarks</H1>\n' + put([{"t": "From " + b["from"], "c": b["bar"] + b["other"]} for b in all]), encoding="utf-8")
+    return str(f)
+
+
+def marks():
+    try:
+        all = json.loads(MARKS.read_text())
+    except (OSError, ValueError):
+        return say(ev="marks", n=0)
+    if in_use():
+        return say(ev="marks", wait=True)
+    fox = None
+    try:
+        fox = Fox()
+        fox.ask("WebDriver:NewSession")
+        fox.ask("WebDriver:SetTimeouts", script=300000)
+        fox.ask("Marionette:SetContext", value="chrome")
+        r = fox.ask("WebDriver:ExecuteAsyncScript", script=PUT, args=[all])["value"]
+        if "n" not in r:
+            raise RuntimeError(r.get("error"))
+        out = {"n": r["n"]}
+    except (OSError, RuntimeError, ValueError, KeyError) as e:
+        print("bookmarks:", e, file=sys.stderr)
+        out = {"n": 0, "page": page(all)}
+    finally:
+        if fox:
+            fox.quit()
+    MARKS.unlink()
+    say(ev="marks", **out)
+
+
+if __name__ == "__main__":
+    def end(*_):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        clean()
+        os.write(1, b'\n{"ev": "stopped"}\n')  # not print: the stop can come in the middle of one
+        os._exit(0)
+    signal.signal(signal.SIGTERM, end)
+    a = sys.argv[1:]
+    if len(a) == 2 and a[0] == "look":
+        look(a[1])
+    elif a == ["copy"]:
+        d = json.loads(sys.stdin.read())
+        copy(d["from"], set(d["things"]))
+    elif a == ["marks"]:
+        marks()
+    else:
+        sys.exit("Unknown action.")

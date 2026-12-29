@@ -165,8 +165,7 @@ $('#quick').onclick=e=>{const d=e.target.closest('button')?.dataset;if(!d)return
 
 /* ---------- lock, start-up, power ---------- */
 const cover=h=>{$('#over').innerHTML=h};
-let lock=()=>{hide();cover(`<div class="cover" id="locked" tabindex="0" role="button" aria-label="Unlock">${scene(paperNow())}<div style="position:relative"><span class="big" id="lockt">${clock()}</span><span style="margin-top:14px">${new Date().toLocaleDateString([],{weekday:'long',day:'numeric',month:'long'})}</span>${S.pin?`<form><input class="field" id="pin" type="password" inputmode="numeric" maxlength="8" autocomplete="off" aria-label="PIN" placeholder="PIN"><button class="btn p">Unlock</button></form><span id="pinmsg"></span>`:`<span>Press to unlock</span>`}</div></div>`);
-  const l=$('#locked'),off=()=>{cover('');gate()};if(S.pin){$('form',l).onsubmit=e=>{e.preventDefault();if($('#pin').value===S.pin)off();else{$('#pinmsg').textContent='That PIN is not right. Try again.';$('#pin').value='';$('#pin').focus()}};$('#pin').focus()}else{l.onclick=off;l.onkeydown=off;l.focus()}};
+let lock=()=>{}; // see sign.js
 let boot=(text='',then)=>{hide();cover(`<div class="cover" id="boot" role="status" aria-label="Starting">${lockup()}<div class="bar"><i></i></div><p>${esc(text)}</p></div>`);setTimeout(()=>{if($('#boot'))cover('');then?.();gate()},2200)};
 let powerOff=()=>{[...wins.keys()].forEach(shut);cover(`<button class="cover" id="offscr" style="background:#000;color:#9fb0b0;width:100%">Press anywhere to start ${esc(S.name)}</button>`);$('#offscr').onclick=()=>boot('',()=>S.start.filter(usable).forEach(k=>openApp(k)))};
 let effects=()=>{$('#dim').style.opacity=(100-S.bright+(S.saver?14:0))/110;$('#warm').style.opacity=S.warm?.28:0;document.body.classList.toggle('calm',S.calm||S.saver);root.classList.toggle('contrast',S.contrast);root.style.setProperty('--zoom',S.text)};

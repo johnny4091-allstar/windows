@@ -1,0 +1,24 @@
+#!/bin/sh
+# LightDM starts this as the sign-in screen. Whatever goes wrong with Upario's own one, the plain one that comes with LightDM takes over,
+# so nobody is ever locked out of their computer. That happens when
+#  - the part it needs has not come along with an update yet,
+#  - it cannot leave a note here, because the disk is full, or
+#  - it stopped by accident since this computer was started: then its note is still here. When all goes well, signin takes it away.
+# The plain one comes in the same place, without starting LightDM anew, because that would end the open programs behind a locked screen.
+plain() { exec /usr/sbin/lightdm-gtk-greeter; }
+notes=${HOME:-/var/lib/lightdm}/upario-sign-in boot=$(cat /proc/sys/kernel/random/boot_id)
+ls /usr/lib/*/girepository-1.0/LightDM-1.typelib >/dev/null 2>&1 || plain
+mkdir -p "$notes" 2>/dev/null || plain
+for n in "$notes"/*; do
+  [ -e "$n" ] || continue
+  if [ "$(cat "$n")" != "$boot" ]; then rm -f "$n"; elif ! kill -0 "${n##*/}" 2>/dev/null; then plain; fi
+done
+{ echo "$boot" > "$notes/$$"; } 2>/dev/null && [ -s "$notes/$$" ] || plain
+/usr/lib/updraft/signin "$notes/$$" &
+child=$!
+trap 'rm -f "$notes/$$"; kill "$child" 2>/dev/null; wait "$child"; exit 0' TERM INT HUP
+wait "$child" && exit 0
+# When the graphics have ended there is nothing to show, and it was no fault of ours either.
+timeout 5 xset q >/dev/null 2>&1
+[ $? = 1 ] && { rm -f "$notes/$$"; exit 0; }
+plain

@@ -17,6 +17,7 @@ Object.assign(ART,{
   video:SVG('#7b478e','#472057',`<rect ${H} x="10.500" y="13.500" width="27" height="21" rx="4"/><path ${W} d="M20.500 18.800v10.400a1.300 1.300 0 0 0 2 1.100l8.300-5.200a1.300 1.300 0 0 0 0-2.200l-8.300-5.200a1.300 1.300 0 0 0-2 1.100Z"/>`),
   pdf:SVG('#c0483a','#7c2218',`<path ${W} d="M14.500 14a3 3 0 0 1 3-3h9.300l6.700 6.700V34a3 3 0 0 1-3 3h-13a3 3 0 0 1-3-3Z"/><path fill="none" stroke="#7c2218" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" d="M19 24.500h10M19 29h10M19 33h6"/>`),
   shot:SVG('#2f7d5a','#14452f',`<path ${W} d="M12 19.500a3 3 0 0 1 3-3h3l1.600-2.600a2 2 0 0 1 1.700-.9h5.400a2 2 0 0 1 1.700.9l1.600 2.600h3a3 3 0 0 1 3 3V32a3 3 0 0 1-3 3H15a3 3 0 0 1-3-3Z"/><circle cx="24" cy="25.500" r="5" fill="#14452f"/>`),
+  osk:SVG('#5a6b8c','#2b364f',`<rect ${W} x="8.500" y="14" width="31" height="20" rx="4"/><path fill="none" stroke="#2b364f" stroke-width="2.600" stroke-linecap="round" d="M14.500 20h.1M20.800 20h.1M27.100 20h.1M33.400 20h.1M14.500 24.500h.1M20.800 24.500h.1M27.100 24.500h.1M33.400 24.500h.1M18.500 29h11"/>`),
   setup:SVG('#2f78ff','#1c33c4',`<path ${L} opacity=".5" stroke-width="3" d="M13 29.500V32a3.500 3.500 0 0 0 3.500 3.500h15A3.500 3.500 0 0 0 35 32v-2.500"/><path ${L} stroke-width="3.400" d="M24 12.500V28M17.500 21.700 24 28.200l6.500-6.500"/>`)});
 Object.assign(APPS,{
   files:{t:'Files',d:'Your files and folders',prog:'thunar.desktop'},
@@ -27,9 +28,10 @@ Object.assign(APPS,{
   pdf:{t:'Documents',d:'Read PDF files',prog:'atril.desktop'},
   term:{t:'Terminal',d:'Type commands',prog:'xfce4-terminal.desktop'},
   shot:{t:'Screenshot',d:'Capture the screen',prog:'xfce4-screenshooter.desktop'},
+  osk:{t:'On-screen Keyboard',d:'Type with the mouse or a touch screen',prog:'onboard.desktop'},
   setup:{t:'Install Upario',d:'Put Upario on this computer',prog:'updraft-install.desktop'}});
 for(const k of ['lift','identity','desk'])delete APPS[k];
-ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','share','guard','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','activity','drift','tide','ridge',...MORE);
+ORDER.splice(0,ORDER.length,'setup','files','web','settings','games','store','share','guard','notes','text','view','video','music','pdf','sketch','calendar','clock','calc','term','shot','osk','activity','drift','tide','ridge',...MORE);
 PIN.splice(0,PIN.length,'files','web','settings','store','share','games','notes','calendar');
 CORE.splice(0,CORE.length,'settings','store','activity');APPS.activity.c='tools';
 APPS.notes.d='Quick notes, saved as you type';
@@ -68,9 +70,14 @@ const desktop=()=>{back=child('desktop','Desktop','width=800,height=600','deskto
   $('#icons',d).onclick=e=>{const b=e.target.closest('button');if(!b)return;b.dataset.app==='bin'?ask('launch','updraft-bin.desktop'):openApp(b.dataset.app)};
   d.addEventListener('contextmenu',e=>{if(e.target.closest('textarea'))return;e.preventDefault();hide();const own=e.target.closest('#icons [data-app]');if(own)return iconMenu(own.dataset.app,e.screenX,e.screenY);menu(e.screenX,e.screenY,[['Open Files',()=>openApp('files')],['Change wallpaper',()=>openApp('settings','personal')],['Display settings',()=>openApp('settings','display')],['Open Terminal',()=>openApp('term')],['Lock',lock]])})};
 desktopDoc=()=>back?.document;
-let papered='';const FIXED=['setup','files','web','settings','store','games','bin'];
+let papered='';
+/* The window of the desktop appears once its styles and its picture are there, so nothing white or empty is ever seen. */
+const painted=async d=>{for(let i=0;i<100&&[...d.querySelectorAll('link[rel=stylesheet]')].some(l=>!l.sheet);i++)await new Promise(r=>setTimeout(r,30));await Promise.all([...$('#paper',d).querySelectorAll('img')].map(i=>i.decode().catch(()=>{})));await call('appear').catch(()=>{});
+  /* Its window is on the screen now and shows the start-up picture. Two frames later this page is drawn as well. */
+  const v=d.defaultView,next=()=>new Promise(r=>v.requestAnimationFrame(r));await next();await next();await new Promise(r=>setTimeout(r,120));call('appear',true).catch(()=>{})};
+const FIXED=['setup','files','web','settings','store','games','bin'];
 onDesktop=()=>[...FIXED.filter(k=>k==='bin'||usable(k)),...S.icons.filter(k=>!FIXED.includes(k)&&(APPS[k]?usable(k):there(k)))];
-icons=()=>{if(!back)return;const d=back.document;dress(d);const p=paperNow();if(p!==papered){$('#paper',d).innerHTML=scene(p);papered=p}
+icons=()=>{if(!back)return;const d=back.document;dress(d);const p=paperNow();if(p!==papered){$('#paper',d).innerHTML=scene(p);if(!papered)painted(d);papered=p}
   const h=onDesktop().map(k=>`<button data-app="${esc(k)}" class="${S.fresh.includes(k)?'fresh':''}">${k==='bin'?ic(k):pic(k)}<span>${k==='bin'?'Bin':esc(nameOf(k))}</span></button>`).join('');fill($('#icons',d),h,logoBox.desk)};
 iconMenu=(k,x,y)=>{if(k==='bin')return;const p=APPS[k]?null:BY[k],mine2=S.icons.includes(k);
   menu(x,y,[['Open',()=>openApp(k)],!FIXED.includes(k)&&(mine2?['Remove from desktop',()=>{S.icons=S.icons.filter(i=>i!==k);save();icons()}]:['Add to desktop',()=>{S.icons.push(k);save();icons()}]),p?SHOP.has(p)&&['Remove app',()=>{hide();SHOP.drop(p)}]:APPS[k]&&!APPS[k].prog&&!CORE.includes(k)&&['Remove app',()=>{hide();dropApp(k)}]])};
@@ -161,6 +168,7 @@ const fromSystem=m=>{const w=wins.get(m.id);
   if(m.ev==='notify')toast(m.title||m.app,m.text||'');
   if(m.ev==='guard')GUARD.told(m.m);
   if(m.ev==='share')SHARE.told(m.m);
+  if(m.ev==='move')MOVE.told(m.m);
   if(m.ev==='progress')onProgress(m)};
 window.fromSystem=fromSystem;
 

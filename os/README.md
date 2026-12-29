@@ -158,6 +158,26 @@ The sun rises as far as the computer has started, and ends as the wallpaper of t
 
 The start menu stays hidden, unless there is another system such as Windows. Holding Shift, or pressing Esc, while the computer starts brings it up. The logo of the computer's maker comes first and cannot be replaced by software.
 
+## The sign-in screen
+
+`shell/signin` draws it with the sky of the hour from `shell/sky.py`, the time, the next appointment and the weather. `shell/greeter` starts it. When it cannot run, or stops by accident, LightDM's own plain sign-in screen takes over at once, so nobody is locked out.
+
+- **The PIN** opens the sign-in screen and nothing else. Installing software and changing settings still ask for the password. After five wrong PINs only the password works, until it was used once. `shell/pin` checks it as administrator. Only a scrambled form is stored, and only administrators can read that.
+- **What the screen may show** about a person, such as their picture and next appointment, is written by that person's own desktop, in `/var/lib/updraft/people`. Each person can turn that off in Settings, Account.
+- **The keyboard on the screen** (Onboard) has a button there, for touch screens and for a keyboard that is broken. With several monitors, the sign-in goes to the one with the mouse.
+- **Test it** with `sudo python3 os/tests/signin.py`. With Xvfb, xdotool and Onboard installed it also types on a screen nobody sees.
+
+## Moving in from Windows
+
+The window is in `../preview/move.js`, and `shell/native-move.js` connects it.
+
+- **From a disk**, in this computer or by USB: `shell/windisk` opens it as administrator, for reading only and for the person who asked. `shell/mover` then copies as that person. It reads every copy back, never writes over a file, and goes on where it stopped.
+- **Disks locked by BitLocker** open with their 48-digit recovery key. The key is used once and stored nowhere.
+- **From an old computer over the home network:** `shell/share` serves a page, and the old computer opens it in its browser with a code. This brings files only. The connection is not encrypted beyond the Wi-Fi's own encryption.
+- **Bookmarks** of Chrome, Edge, Brave, Opera, Vivaldi and Firefox go into Firefox. When that fails, they are in a page in Documents that every browser can import.
+- **What cannot come over:** Windows programs, saved passwords, Wi-Fi passwords, and files that are only in OneDrive. The window says so, and offers a program from App Depot for each program it knows (`SWAPS` in `move.js`).
+- **Test it** with `python3 os/tests/move.py`, with real Firefox bookmarks by adding `firefox`, and `node os/tests/old.mjs` for the old computer.
+
 ## Sharing with a phone
 
 `shell/share` is the computer's side. Phones open a page from it, `phone.html`, so they need no app. `shell/near.py` makes the laptop's own Wi-Fi and speaks Quick Share, Android's way to send to devices nearby. The window is in `../preview/share.js`.
@@ -206,6 +226,8 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `shell/guard`, `shell/netfilter.py`, `shell/protect.py` | The firewall and VPNs. See above |
 | `shell/setup*`, `shell/installer` | The questions on the install disc and the installation. See above |
 | `shell/share`, `shell/send`, `shell/near.py`, `shell/phone.*` | Sharing with a phone. See above |
+| `shell/signin`, `shell/greeter`, `shell/sky.py`, `shell/pin` | The sign-in screen and its PIN. See above |
+| `shell/windisk`, `shell/mover`, `shell/moving.py` | Moving in from Windows. See above |
 | `shell/backdrop` | Keeps the wallpaper on the screen until the desktop is there |
 | `shell/computer` | Works out the ID of the computer that a licence key is locked to |
 | `shell/helper`, `shell/part`, `shell/password` | The other parts that run as administrator: updates, App Depot, parts of the computer, changing your password |
@@ -218,7 +240,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `packages.list` | Everything installed from Debian |
 | `setup/` | Upario Setup, the Windows program customers download |
 | `stages/` | The build steps |
-| `tests/` | Made-up computers to test `hardware.py` with, and the checks for keys, the firewall and VPNs, the setup, the installer and sharing |
+| `tests/` | Made-up computers to test `hardware.py` with, and the checks for keys, the firewall and VPNs, the setup, the installer, sharing, the sign-in screen and moving in |
 
 ## The old name
 

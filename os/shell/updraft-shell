@@ -4,7 +4,7 @@
   - the overlay (taskbar, launcher, quick panel, notifications), above everything and click-through where empty
   - one ordinary window for each Upario app, so they mix with Firefox and every other program
 Only the files in SHELL are ever loaded here. Links open in the web browser."""
-import concurrent.futures, json, mimetypes, os, re, signal, subprocess, sys, time
+import concurrent.futures, json, mimetypes, os, re, shutil, signal, subprocess, sys, threading, time
 from pathlib import Path
 
 import gi
@@ -20,7 +20,7 @@ from gi.repository import Gdk, GdkPixbuf, GdkX11, Gio, GLib, Gtk, JavaScriptCore
 BASE = Path(os.environ.get("UPDRAFT_SHARE", "/usr/share/updraft"))
 SHELL = BASE / "shell"
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB", "/usr/lib/updraft"))
-import backend, hardware, near, protect
+import backend, hardware, moving, near, protect
 
 # Without a real graphics chip, plain drawing is both faster and safer than pretend 3D.
 SOFTWARE = bool(os.environ.get("UPDRAFT_SOFTWARE")) or not any(Path("/dev/dri").glob("renderD*"))
@@ -46,7 +46,8 @@ class Shell(Gtk.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.FLAGS_NONE)
         self.pool = concurrent.futures.ThreadPoolExecutor(6)
         self.own, self.main, self.overlay, self.desktop, self.apps, self.nid = {}, None, None, None, {}, 0
-        self.watch = self.board = self.near = None
+        self.keys = threading.Lock()
+        self.watch = self.board = self.near = self.move = None
         self.film = self.asked = False
         for name in ("launcher", "quick", "screens"):
             a = Gio.SimpleAction.new(name, None)
@@ -86,6 +87,7 @@ class Shell(Gtk.Application):
         self.watch = hardware.Watch(self.tell, self.pool.submit, self.awake)
         protect.Watch(lambda m: GLib.idle_add(lambda: self.tell(ev="guard", m=m) and False)).start()
         self.near = near.Share(lambda m: GLib.idle_add(lambda: self.tell(ev="share", m=m) and False))
+        self.move = moving.Move(lambda m: GLib.idle_add(lambda: self.tell(ev="move", m=m) and False))
         # Keep the monitor: without a reference it is thrown away at once and new programs never show up.
         self.monitor = Gio.AppInfoMonitor.get()
         self.monitor.connect("changed", lambda *_: (self.apps.clear(), self.tell(ev="programs", list=self.programs())))
@@ -268,7 +270,8 @@ class Shell(Gtk.Application):
             self.desktop = self.window(Gdk.WindowTypeHint.DESKTOP, "Desktop", view)
             self.desktop.set_keep_below(True)
             self.fit()
-            view.connect("ready-to-show", lambda *_: (self.desktop.show_all(), self.fit()))
+            # Until the wallpaper is in it, the picture from the start-up stays. native.js says when, and this does not wait for ever.
+            GLib.timeout_add(20000, self.appear)
             return view
         app = name[4:]
         # The page brings its own title a moment later.
@@ -397,6 +400,36 @@ class Shell(Gtk.Application):
         {"show": lambda: w.activate(t), "min": w.minimize, "close": lambda: w.close(t)}[what]()
         return True
 
+    def appear(self, ready=False):
+        """The desktop comes in two steps. A page only draws once its window is there and is white until then, so at first the window shows the start-up picture."""
+        if not self.desktop.get_visible():
+            view, size = self.desktop.get_child(), (0, 0)
+            self.cover = pic = None
+            try:
+                self.cover = GdkPixbuf.Pixbuf.new_from_file("/usr/share/backgrounds/updraft/current.jpg")
+            except GLib.Error:
+                pass
+
+            def draw(w, cr):
+                nonlocal pic, size
+                if not self.cover:
+                    return False
+                a = w.get_allocation()
+                if size != (a.width, a.height):  # filled from edge to edge, the way backdrop does it
+                    size, k = (a.width, a.height), max(a.width / self.cover.get_width(), a.height / self.cover.get_height())
+                    pic = self.cover.scale_simple(max(a.width, round(self.cover.get_width() * k)), max(a.height, round(self.cover.get_height() * k)), GdkPixbuf.InterpType.BILINEAR)
+                Gdk.cairo_set_source_pixbuf(cr, pic, a.width - pic.get_width(), (a.height - pic.get_height()) // 2)
+                cr.paint()
+                return False
+            view.connect_after("draw", draw)
+            self.desktop.show_all()
+            self.fit()
+            GLib.timeout_add(20000, self.appear, True)
+        if ready and self.cover:
+            self.cover = None
+            self.desktop.get_child().queue_draw()
+        return False
+
     def raise_app(self, app, minimise=False):
         w = self.own.get(app)
         if w and minimise:
@@ -512,17 +545,35 @@ class Shell(Gtk.Application):
     def awake(self):
         """True while something is going on that must not be cut short: an update, or a program that fills the screen."""
         w = self.screen.get_active_window() if hasattr(self, "screen") else None
-        return self.working > 0 or bool(self.near and self.near.busy) or bool(w and w.is_fullscreen())
+        return self.working > 0 or bool(self.near and self.near.busy) or bool(self.move and self.move.busy) or bool(w and w.is_fullscreen())
 
-    def keyboard(self, on, show=False):
-        """The keyboard on the screen, for every program. It comes up by itself when a text box is pressed."""
-        if self.board and (not on or self.board.poll() is not None):
+    def keyboard(self, how):
+        """The keyboard on the screen, for every program. "auto": it comes up when a text box is pressed. "stay": it is there until somebody closes it. "look": is it there now?"""
+        with self.keys:
+            return self.keyboard_now(how)
+
+    def keyboard_now(self, how):
+        me = "org.onboard.Onboard.Keyboard"
+        # Without auto-start=no, the question itself would start a second keyboard next to ours.
+        ask = lambda *a: subprocess.run(["busctl", "--user", "--auto-start=no", "call", "org.onboard.Onboard", "/org/onboard/Onboard/Keyboard", *a], capture_output=True, text=True).stdout
+        there = lambda: "true" in ask("org.freedesktop.DBus.Properties", "Get", "ss", me, "Visible")
+        if how == "look":
+            return bool(self.board and self.board.poll() is None and there())
+        if self.board and (how == "off" or self.board.poll() is not None):
             self.board.terminate()
             self.board.wait()
             self.board = None
-        if on and not self.board:
-            # It sees which text box was pressed through the accessibility service, and asks about it when that is off.
+        if how == "off":
+            return False
+        if not shutil.which("onboard"):
+            raise backend.Problem("The keyboard is not installed yet. It arrives by itself when you are online.")
+        auto = str(how == "auto").lower()
+        if how == "auto":  # it sees which text box was pressed through the accessibility service, and asks about it when that is off
             subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "toolkit-accessibility", "true"])
+        subprocess.run(["gsettings", "set", "org.onboard.auto-show", "enabled", auto])
+        if not self.board:
+            subprocess.run(["pkill", "-u", str(os.getuid()), "-x", "onboard"])  # one that somebody else started would answer in its place
+            subprocess.run(["gsettings", "set", "org.onboard", "start-minimized", auto])
             a, foot = self.area, self.room if self.side == "bottom" else 12
             w, h = min(1100, a.width - 24), min(330, a.height * 2 // 5)
             # It goes where it was last time, so that is where its place is written. Its own options for that can come too late.
@@ -530,17 +581,18 @@ class Shell(Gtk.Application):
             for k, v in place.items():
                 subprocess.run(["gsettings", "set", "org.onboard.window." + ("landscape" if a.width > a.height else "portrait"), k, str(v)])
             self.board = subprocess.Popen(["onboard"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        if show and self.board:
-            ask = lambda *a: subprocess.run(["busctl", "--user", a[0], "org.onboard.Onboard", "/org/onboard/Onboard/Keyboard", "org.onboard.Onboard.Keyboard", a[1]], capture_output=True, text=True).stdout
+        elif how == "auto":
+            ask(me, "Hide")
+        if how == "stay":
             seen = 0
             for _ in range(40):  # while it starts it answers already, and then hides once more
-                seen = seen + 1 if "true" in ask("get-property", "Visible") else 0
+                seen = seen + 1 if there() else 0
                 if seen > 2:
                     break
                 if not seen:
-                    ask("call", "Show")
+                    ask(me, "Show")
                 time.sleep(.3)
-        return bool(self.board)
+        return True
 
     working = 0
 
@@ -557,19 +609,19 @@ class Shell(Gtk.Application):
 
 # What the page may ask for. MAIN runs with the user interface, ASYNC in the background.
 MAIN = {
-    "shape": Shell.shape, "focus": Shell.focus, "strut": Shell.strut, "raise": Shell.raise_app, "launch": Shell.launch, "open": Shell.open_path,
+    "shape": Shell.shape, "focus": Shell.focus, "strut": Shell.strut, "raise": Shell.raise_app, "appear": Shell.appear, "launch": Shell.launch, "open": Shell.open_path,
     "window": Shell.window_op, "programs": Shell.programs, "pick_files": Shell.pick_files, "clip": Shell.clip, "link": Shell.link,
     "lock": lambda s: backend.run("light-locker-command", "--lock") and None,
 }
 ASYNC = {n: (lambda f: lambda s, *a: f(*a))(getattr(backend, n)) for n in (
     "status", "network", "wifi_scan", "wifi_join", "wifi_leave", "wifi_forget", "wifi_power", "airplane", "bluetooth", "bt_power", "bt_link", "brightness", "volume",
-    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "first", "activity", "save_picture", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
+    "saver", "night_light", "theme", "about", "storage", "region", "set_zone", "set_keyboard", "first", "activity", "save_picture", "sign", "pin", "me", "face", "installed", "channel_file", "licence", "activate", "begin_trial", "recheck", "deactivate", "power")}
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(hardware, n)) for n in ("parts", "choose", "sound", "printers", "printer_add", "printer_drop", "printer_test", "forget_fingers")})
 ASYNC.update({n: (lambda f: lambda s, *a: f(*a))(getattr(protect, n)) for n in ("guard", "vpn_file", "vpn_type", "vpn_code", "vpn_drop")})
 ASYNC.update(camera=lambda s, node: hardware.Camera.start(node) if node else hardware.Camera.stop(), level=lambda s, on: s.watch.level(on), keyboard=Shell.keyboard,
              finger=lambda s, on: hardware.Enrol.start(lambda **e: GLib.idle_add(lambda: s.tell(**e) and False)) if on else hardware.Enrol.stop(), finger_use=lambda s, where, on: hardware.finger_use(where, on))
-ASYNC.update(share=lambda s, op, *a: s.near.ask(op, *a), own_wifi=lambda s, on: near.own_wifi(on), own_wifi_can=lambda s: bool(near.card()))
-ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper("check", path="/usr/lib/updraft/check"),
+ASYNC.update(share=lambda s, op, *a: s.near.ask(op, *a), own_wifi=lambda s, on: near.own_wifi(on), own_wifi_can=lambda s: bool(near.card()), move=lambda s, op, *a: s.move.ask(op, *a))
+ASYNC.update(recent=Shell.recent, helper=Shell.helped, check=lambda s: backend.helper(path="/usr/lib/updraft/check"),
              password=lambda s, new: backend.helper(stdin=new, path="/usr/lib/updraft/password") and True)
 
 if __name__ == "__main__":

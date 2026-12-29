@@ -54,6 +54,10 @@ png(P + 'word.png', `<svg ${X} viewBox="0 -730 2805 940"><path fill="#fff" d="${
 png(P + 'ask.png', `<svg ${X} viewBox="0 0 440 44"><text x="220" y="32" font-family="Outfit" font-weight="500" font-size="30" text-anchor="middle" fill="#fff">Password for this disk</text></svg>`, 440 * K, 44 * K);
 png(P + 'field.png', `<svg ${X} viewBox="0 0 440 66"><rect x="1.5" y="1.5" width="437" height="63" rx="16" fill="#0d1542" stroke="#8fa8ff" stroke-width="2.500"/></svg>`, 440 * K, 66 * K);
 png(P + 'dot.png', `<svg ${X} viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.500" fill="#fff"/></svg>`, 16 * K, 16 * K);
+/* The small white pictures of the sign-in screen. */
+const sign = { bell: G.bell, back: '<path d="M10 3 5 8l5 5"/>', arrow: '<path d="M3 8h10M8.500 3.500 13 8l-4.500 4.500"/>', battery: '<rect x="1.500" y="4.900" width="11" height="6.200" rx="1.600" stroke-width="1.100"/><path d="M14.500 7v2"/>', sleep: '<path d="M13.200 9.700A5.600 5.600 0 0 1 6.300 2.800a5.600 5.600 0 1 0 6.900 6.900Z"/>', restart: '<path d="M13.500 8a5.500 5.500 0 1 1-1.700-4M13.300 1.700V4.700h-3"/>', off: '<path d="M8 1.800v6M4.700 3.800a5.500 5.500 0 1 0 6.600 0"/>', keyboard: '<rect x="1.300" y="3.800" width="13.400" height="8.400" rx="1.700"/><path d="M4 6.500h.1M6.700 6.500h.1M9.300 6.500h.1M12 6.500h.1M5 9.700h6"/>',
+  finger: '<path d="M4 10.500V8a4 4 0 0 1 8 0v1.500M6.300 12.500c.4-1.300.3-3 .3-4.500a1.400 1.400 0 0 1 2.800 0c0 2 0 4-.8 5.700M12 12c-.1.700-.2 1.200-.4 1.700"/>' };
+for (const [n, d] of Object.entries(sign)) png(`usr/share/updraft/signin/${n}.png`, `<svg ${X} viewBox="0 0 16 16" fill="none" stroke="#fff" stroke-width="1.500" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`, 128, 128);
 const C = 'etc/calamares/branding/updraft/';
 png(C + 'logo.png', brand, 192, 192); png(C + 'welcome.png', word('#0c1030'), 364, 104); jpg(C + 'slide.jpg', paint('current', 1200, 750), 1200, 750);
 // The start menu stretches its picture to fit the screen, so this one goes without the round shapes.

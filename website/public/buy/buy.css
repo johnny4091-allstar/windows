@@ -1,0 +1,25 @@
+@font-face{font-family:Outfit;src:url(/outfit.woff2) format("woff2");font-weight:100 900;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0d1228);--ink:light-dark(#0c1030,#eceffd);--soft:light-dark(#4b5273,#aab2d4);--line:light-dark(#d9dff2,#2b3360);--tint:light-dark(#eef1fd,#1b2246);--blue:light-dark(#2b4df5,#8ea2ff);--on:light-dark(#fff,#0a1030);--good:light-dark(#11734a,#5fd3a0);--bad:light-dark(#b3261e,#ff9d92)}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;min-height:100dvh;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);background:var(--bg);color:var(--ink);font:400 18px/1.5 Outfit,system-ui,sans-serif}
+h1,h2,p,ul{margin:0}ul{padding:0;list-style:none}h1,h2{line-height:1.08;letter-spacing:-.022em;font-weight:600;text-wrap:balance}button{font:inherit;color:inherit}a{color:inherit}
+:focus-visible{outline:3px solid #ff8a4f;outline-offset:3px;border-radius:8px}
+aside{position:sticky;top:0;height:100dvh;overflow:hidden;background:#1d49e2;color:#fff;padding:28px clamp(24px,4vw,56px)}aside svg{position:absolute;inset:0;width:100%;height:100%}aside>:not(svg){position:relative}
+.logo{display:inline-flex;align-items:center;gap:9px;text-decoration:none;font-weight:600;font-size:30px;letter-spacing:-.03em;line-height:1}.logo span{padding-bottom:3px}
+.say{margin-top:clamp(28px,9vh,96px)}.say h1{font-size:clamp(38px,4.600vw,66px);max-width:9em}.say p{font-size:clamp(18px,1.600vw,22px);margin-top:16px}
+main{align-self:center;justify-self:center;width:min(500px,100% - 48px);padding:40px 0;display:grid;gap:20px}
+h2{font-size:clamp(28px,3vw,38px)}.soft{color:var(--soft)}.wait{color:var(--soft);text-align:center}
+.qty{display:flex;justify-content:space-between;align-items:center;gap:16px;font-weight:600;font-size:20px}.qty span{display:flex;align-items:center;gap:6px}
+.qty input{width:64px;height:48px;border:0;background:none;color:inherit;text-align:center;font:600 24px/1 Outfit,system-ui,sans-serif;appearance:textfield}.qty input::-webkit-inner-spin-button{display:none}
+.round{width:48px;height:48px;border:0;border-radius:14px;background:var(--tint);font-size:26px;line-height:1;cursor:pointer}.round:disabled{opacity:.45;cursor:default}
+.price b{display:block;font-size:clamp(64px,8vw,96px);line-height:1;font-weight:600;letter-spacing:-.045em}.price span{color:var(--soft)}
+.save{color:var(--good);font-weight:600}
+.btn{display:flex;align-items:center;justify-content:center;min-height:54px;padding:0 24px;border:0;border-radius:16px;background:var(--tint);color:var(--ink);font-weight:600;font-size:18px;text-decoration:none;cursor:pointer;text-align:center}.btn.p{background:var(--blue);color:var(--on);font-size:20px;min-height:60px}.pays{display:grid;gap:12px}.btn.pp{background:#ffc439;color:#0c1030}.btn:hover{filter:brightness(1.06)}.btn:disabled{opacity:.6;cursor:default}
+.err{color:var(--bad);font-weight:500}.note{background:light-dark(#ffe9dd,#4a2415);border-radius:14px;padding:12px 18px}
+.keys{display:grid;gap:8px}.keys li{background:var(--tint);border-radius:16px;padding:16px 18px;font:600 clamp(15px,4.100vw,22px)/1.4 ui-monospace,"SF Mono",Consolas,monospace;text-align:center;user-select:all;-webkit-user-select:all;overflow-wrap:anywhere}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row>:only-child{grid-column:1/-1}
+.next{display:grid;gap:14px;padding-top:20px;border-top:1px solid var(--line)}.next h3{margin:0;font-size:21px;font-weight:600}.next li{padding-left:28px;position:relative}.next li::before{content:"";position:absolute;left:4px;top:8px;width:12px;height:6px;border:solid var(--blue);border-width:0 0 3px 3px;transform:rotate(-45deg)}
+.small{font-size:16px}
+@media(max-width:860px){body{grid-template-columns:1fr;grid-template-rows:auto 1fr}aside{position:relative;height:auto;padding:20px 24px 30px;min-height:250px}.say{margin-top:26px}.say h1{max-width:8em}.say p{margin-top:10px}main{align-self:start;padding:30px 0 44px}aside svg{height:125%;top:auto;bottom:0}}
+@media(max-width:420px){.row{grid-template-columns:1fr}}
+@media print{aside,.btn,.row{display:none!important}body{display:block}.keys li{border:1px solid #000}}
