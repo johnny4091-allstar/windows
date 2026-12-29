@@ -1,5 +1,15 @@
 [
  {
+  "version": "0.9.0",
+  "title": "Move in from Windows",
+  "notes": [
+   "Move in from Windows",
+   "A new sign-in screen with a PIN",
+   "The on-screen keyboard opens on every PC"
+  ],
+  "at": "2026-12-29T18:24:25Z"
+ },
+ {
   "version": "0.8.0",
   "title": "Improvements and fixes",
   "notes": [],
@@ -10,11 +20,5 @@
   "title": "Improvements and fixes",
   "notes": [],
   "at": "2026-12-27T19:59:51Z"
- },
- {
-  "version": "0.5.0",
-  "title": "Improvements and fixes",
-  "notes": [],
-  "at": "2026-12-27T03:29:56Z"
  }
 ]
