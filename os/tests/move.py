@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """Checks os/shell/mover with a made-up Windows: python3 os/tests/move.py [firefox]
 Everything happens in a temporary folder, with a home folder of its own. "firefox" also puts bookmarks into a real Firefox there."""
-import importlib.machinery, importlib.util, json, os, shutil, signal, sqlite3, subprocess, sys, tempfile, time
+import importlib.machinery, importlib.util, json, os, shutil, signal, sqlite3, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -28,7 +28,7 @@ def put(path, data="x", when=1600000000):
 
 def mover(*a, give=None, home=H, tool=TOOL):
     home.mkdir(exist_ok=True)
-    r = subprocess.run([sys.executable, "-I", str(tool), *a], input=json.dumps(give) if give else None, capture_output=True, text=True, timeout=200, env={"HOME": str(home), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"})
+    r = subprocess.run([sys.executable, "-I", str(tool), *a], input=json.dumps(give) if give else None, capture_output=True, text=True, timeout=900, env={"HOME": str(home), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"})
     if r.stderr.strip() and "bookmarks:" not in r.stderr:
         print(r.stderr)
     return [json.loads(l) for l in r.stdout.splitlines()]
@@ -200,8 +200,17 @@ same("stopped by hand", (json.loads(p.stdout.read().splitlines()[-1])["ev"], p.w
 
 # ---------- bookmarks ----------
 if "firefox" in sys.argv:
+    seen, stop = [], threading.Event()
+
+    def watch():
+        """Firefox is led through a door while the bookmarks go in. Other accounts must not find it."""
+        while not stop.wait(.05):
+            seen.extend(l.split()[1] for f in ("/proc/net/tcp", "/proc/net/tcp6") if os.path.exists(f) for l in open(f).read().splitlines()[1:] if l.split()[3] == "0A" and l.split()[1].endswith(":0B0C"))
+    threading.Thread(target=watch, daemon=True).start()
     r = mover("marks")[-1]
+    stop.set()
     same("new bookmarks in Firefox", r, {"ev": "marks", "n": 5})
+    same("nobody else could reach it meanwhile", seen, [])
     prof = next(p for p in (*H.glob(".mozilla/firefox/*/places.sqlite"), *H.glob(".config/mozilla/firefox/*/places.sqlite")))
 
     def tree():

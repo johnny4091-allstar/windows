@@ -3,6 +3,7 @@ import base64, binascii, ipaddress, json, os, re, shutil, socket, subprocess, te
 from pathlib import Path
 
 import backend
+import netfilter
 from backend import RUN, Problem
 
 SOCKET = RUN + "/guard.sock"
@@ -51,7 +52,6 @@ class Watch(threading.Thread):
 
 
 # ---------- VPNs ----------
-FULL = {"0.0.0.0/0", "::/0", "0.0.0.0/1", "128.0.0.0/1"}
 HOST = r"(?=.{1,253}$)[A-Za-z0-9_](?:[A-Za-z0-9_.-]*[A-Za-z0-9])?"
 
 
@@ -168,7 +168,7 @@ def add_wireguard(name, text):
     device = "upvpn" + next(str(i) for i in range(1000) if str(i) not in taken)
     types = {"allowed-ips": "as", "persistent-keepalive": "u", "preshared-key-flags": "u"}
     peers = [{k: GLib.Variant(types.get(k, "s"), v) for k, v in p.items()} for p in w["peers"]]
-    full = any(FULL & set(p["allowed-ips"]) for p in w["peers"])
+    full = netfilter.most(a for p in w["peers"] for a in p["allowed-ips"]) or any("::/0" in p["allowed-ips"] for p in w["peers"])
     s = {"connection": about("wireguard", name, **{"interface-name": ("s", device)}),
          "wireguard": {"private-key": ("s", w["key"]), "peers": ("aa{sv}", peers), **({"listen-port": ("u", w["port"])} if w["port"] else {}), **({"mtu": ("u", w["mtu"])} if w["mtu"] else {})}}
     for v in (4, 6):

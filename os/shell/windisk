@@ -51,14 +51,18 @@ def people(root):
 
 
 def shown(place, uid):
-    """A folder only this person can open."""
+    """A folder for one disk. All the folders on the way belong to the administrator: in one of their own, a person could put a link there
+    that leads the disk to another place. What is on the disk belongs to the person, so nobody else can look inside."""
     BASE.parent.mkdir(mode=0o755, exist_ok=True)
-    BASE.mkdir(mode=0o711, exist_ok=True)
     mine = BASE / uid
-    mine.mkdir(mode=0o500, exist_ok=True)
-    os.chown(mine, int(uid), -1)
+    for d in (BASE, mine):
+        d.mkdir(mode=0o711, exist_ok=True)
+        os.chown(d, 0, 0, follow_symlinks=False)
+        os.chmod(d, 0o711)
     d = mine / place
-    d.mkdir(exist_ok=True)
+    if d.is_symlink() or d.is_file():
+        d.unlink()
+    d.mkdir(mode=0o711, exist_ok=True)
     return d
 
 
@@ -106,7 +110,7 @@ def find(uid, only=None):
     return [x for x in (look(d, t, uid) for d, t in disks() if only in (None, d["name"])) if x]
 
 
-def unlock(name):
+def unlock(name, uid):
     if not shutil.which("cryptsetup", path=ENV["PATH"]):
         stop("The part that opens locked disks is still on its way. Connect to the internet and try again in a few minutes.")
     d = next((d for d, _ in disks() if d["name"] == name and d.get("fstype") == "BitLocker"), None)
@@ -122,7 +126,7 @@ def unlock(name):
     way = ("cryptsetup", "open", "--type", "bitlk", "--readonly", "--key-file", "-")
     if run(*way, "--test-passphrase", d["path"], input="-".join(parts), timeout=120).returncode:
         stop("That key belongs to another disk. Compare the key ID in your Microsoft account with the one Windows shows.")
-    inside = "windows-" + re.sub(r"\W", "", name)
+    inside = f"windows-{uid}-" + re.sub(r"\W", "", name)
     p = run(*way, d["path"], inside, input="-".join(parts), timeout=120)
     if p.returncode:
         print(p.stderr, file=sys.stderr)
@@ -135,9 +139,11 @@ def close(uid):
     for m in sorted((l.split()[1] for l in Path("/proc/self/mounts").read_text().splitlines() if l.split()[1].startswith(f"{BASE}/{uid}/")), reverse=True):
         run("umount", m)
     for d in (BASE / uid).glob("*"):
-        if not os.path.ismount(d):
+        if d.is_symlink():
+            d.unlink()
+        elif not os.path.ismount(d):
             d.rmdir()
-    for m in Path("/dev/mapper").glob("windows-*"):
+    for m in Path("/dev/mapper").glob(f"windows-{uid}-*"):
         run("cryptsetup", "close", m.name)  # it stays when somebody else still reads from it
 
 
@@ -149,7 +155,7 @@ def main(a):
     if a == ["find"]:
         pass
     elif len(a) == 2 and a[0] == "unlock" and re.fullmatch(r"[A-Za-z0-9_-]{2,60}", a[1]):
-        only = unlock(a[1])  # who has the key of one disk may see that one, not the others
+        only = unlock(a[1], uid)  # who has the key of one disk may see that one, not the others
     elif a == ["close"]:
         close(uid)
         return print(json.dumps({"done": True}))

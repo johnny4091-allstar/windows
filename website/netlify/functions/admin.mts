@@ -3,8 +3,8 @@ import type {Config, Context} from '@netlify/functions';
 import {arrived, change, list, make, send, setShop, shop, tidyWho} from '../lib/keys.mts';
 import {free, more, places, trials} from '../lib/lock.mts';
 import {CURS, money, orders, payBack, ready as wake, Refused, sale, setSale, siteOf, stands} from '../lib/pay.mts';
-import {about, canGet} from '../lib/file.mts';
-import {enter, inside, ours, out, ready} from '../lib/door.mts';
+import {about, broken, canGet} from '../lib/file.mts';
+import {enter, home, inside, ours, out, ready} from '../lib/door.mts';
 
 const say = (data: unknown, status = 200, more: Record<string, string> = {}) => Response.json(data, {status, headers: {'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...more}});
 const no = (message: string, status = 400) => say({error: message}, status);
@@ -13,11 +13,12 @@ const no = (message: string, status = 400) => say({error: message}, status);
 const all = async () => {const [keys, pcs] = await Promise.all([list(), places()]); return keys.map(k => ({...k, ...pcs[k.id]}));};
 // How the shop stands: which ways to pay are connected, and whether buyers can get the download.
 const buying = (req: Request) => siteOf(req) + '/buy/';
-const till = async (req: Request) => {const [s, ways, file] = await Promise.all([sale(), stands(siteOf(req)), about()]); return {...s, ways, token: canGet(), file};};
+const till = async (req: Request) => {const [s, ways, file, stuck] = await Promise.all([sale(), stands(siteOf(req)), about(), broken()]); return {...s, ways, token: canGet(), file, stuck};};
 
 export default async (req: Request, context: Context) => {
   const what = context.params.what, post = req.method === 'POST';
   if (post && !ours(req)) return no('This did not come from the admin page.', 403);
+  if (!home(req)) return no('This is an old address of the website. Open the admin page at the usual one.', 403);
   if (!post && what === 'me') return say({ready: ready(), in: inside(req)});
   if (!ready()) return no('The admin page has no password yet.', 503);
   const body = post ? await req.json().catch(() => null) as Record<string, unknown> | null : {};

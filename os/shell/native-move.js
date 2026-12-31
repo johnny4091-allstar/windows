@@ -14,7 +14,7 @@ let wait=0;
 X.putMarks=async()=>{const m=await op('marks').catch(()=>null);if(!m||m.ev!=='marks'){if(X.marks?.soon){X.marks=null;X.changed()}return}const was=X.marks;X.marks=m;if(JSON.stringify(was)!==JSON.stringify(m))X.changed();
  clearInterval(wait);wait=0;if(m.wait&&wins.get('move'))wait=setInterval(X.putMarks,4000)};
 X.see=()=>openApp('files');
-X.usePaper=async()=>{try{const data=await op('paper'),old=S.fs.find(f=>f.id==='oldwall');if(old)old.data=data;else S.fs.push({id:'oldwall',name:'Old wallpaper',kind:'image',parent:'pics',size:data.length/1e6,data});setting('paper','img:oldwall');X.paper='on';X.changed()}catch(e){toast('That did not work',e.message)}};
+X.usePaper=async()=>{try{await ownPaper('oldwall','Old wallpaper',await op('paper'));X.paper='on';X.changed()}catch(e){toast('That did not work',e.message)}};
 X.canAdd=()=>!INFO.live&&INFO.online;X.add=async p=>{while(SHOP.busy)await new Promise(r=>setTimeout(r,500));if(!SHOP.has(p))await SHOP.add(p)};
 /* The programs that are here already are known once App Depot has looked. */
 {const d=APPS.move.draw;let asked=false;APPS.move.draw=(b,w)=>{d(b,w);if(!SHOP.ready&&!asked){asked=true;recount().then(()=>X.changed(),()=>{asked=false})}}}

@@ -5,7 +5,7 @@ import json, os, shlex, shutil, signal, socket, subprocess, sys, tempfile, threa
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PARTS = ("apps", "doors", "places", "vpn", "vpn2", "people", "speed")
+PARTS = ("apps", "doors", "places", "vpn", "vpn2", "vpn3", "vpn4", "around", "boxes", "people", "crowd", "speed")
 if os.environ.get("UPDRAFT_GUARD_TEST") != "1":
     if os.geteuid():
         sys.exit("Run it as root: sudo python3 os/tests/guard.py")
@@ -79,7 +79,9 @@ nm = root / "nm.json"
 NM = f"""#!{sys.executable}
 import json, sys, time, os
 a, f = sys.argv[1:], {str(nm)!r}
-s = json.load(open(f)); esc = lambda t: t.replace(':', '\\\\:')
+s = json.load(open(f))
+if s.get('away') and a != ['monitor']: sys.exit(8)
+esc = lambda t: t.replace(':', '\\\\:')
 if a == ['monitor']:
     last = None
     while True:
@@ -354,6 +356,24 @@ def places():
     a = d.wait("ask", kind="net")
     same("a new network with a password is asked about", (a and a["name"], knock(3000)), ("Grandma", "no"))
     same("it is home", (d.ask("answer", a["id"], "home"), knock(3000), d.ask("state")["place"]), (True, "in", "home"))
+    networks(active=[wifi(CAFE, "Free Coffee", False)])
+    settled(d, "pub")
+    same("open Wi-Fi cannot be called home", ("no password" in str(d.ask("set", "place", "home")), d.ask("state")["place"], knock(3000)), (True, "pub", "no"))
+
+    # A cable looks the same in every building, so the router behind it counts.
+    cable = {"uuid": "88-cable", "name": "Wired connection 1", "type": "802-3-ethernet", "dev": "pc0"}
+    networks(active=[cable])
+    a = d.wait("ask", 6, kind="net")
+    same("a cable at home", (a and a["name"], a and d.ask("answer", a["id"], "home"), knock(3000), d.ask("state")["place"]), ("Wired connection 1", True, "in", "home"))
+    networks(active=[])
+    settled(d, "none")
+    must(f"ip -n {NS} link set rt0 address 02:00:00:00:77:01; ip neigh flush dev pc0")
+    networks(active=[cable])
+    a = d.wait("ask", 6, kind="net")
+    same("the same cable in another building is asked about", (a and a["name"], d.ask("state")["place"], knock(3000)), ("Wired connection 1", "pub", "no"))
+    d.ask("answer", a["id"], "pub")
+    networks(active=[wifi("66-new", "Grandma", True)])
+    settled(d, "home")
 
     # Sharing with a phone: a door that is open at home only, and on the Wi-Fi this computer makes for a phone.
     names = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -399,6 +419,209 @@ def vpn():
     same("and comes back by itself", bool(d.wait("vpn", 20, what="back")), True)
     r = d.ask("vpn", None)
     same("switched off", (r["vpn"]["on"], r["vpn"]["dropped"], got(go())), (False, False, "yes"))
+
+
+def vpn4():
+    """Switched off while it is still connecting, or at the moment it comes back: off is off."""
+    (root / "yes").touch()
+    gone = lambda: networks(active=[c for c in json.loads(nm.read_text())["active"] if c["uuid"] != WG])
+    seen = []
+    for i in range(3):
+        d.ask("vpn", WG)
+        d.wait("vpn", .1, what="dropped"), gone()
+        d.wait("vpn", what="dropped"), d.wait("vpn", 20, what="back")
+        r = d.ask("vpn", None)["vpn"]
+        seen.append((r["on"], r["dropped"], r["uuid"]))
+    same("off right after it came back", seen, [(False, False, "")] * 3)
+    seen = []
+    for wait in (0, .05, .15, .25, .35, .5):
+        # A second desktop of the same person: the first one still waits for its answer.
+        t = threading.Thread(target=lambda: d.ask("vpn", WG))
+        t.start()
+        time.sleep(wait)
+        e = Desktop()
+        r = e.ask("vpn", None)["vpn"]
+        t.join()
+        seen.append((r["on"], r["dropped"], r["uuid"]))
+        time.sleep(.6)
+        r = e.ask("state")["vpn"]
+        seen.append((r["on"], r["dropped"], r["uuid"]))
+        e.p.kill()
+    same("off while it is connecting", seen, [(False, False, "")] * 12)
+    same("and the internet is there", got(go()), "yes")
+
+
+def vpn3():
+    global d
+    (root / "yes").touch()
+    d.ask("vpn", WG)
+    # NetworkManager starts again, or is stuck. No answer does not mean that the VPN was removed.
+    networks(away=True)
+    time.sleep(1.5)
+    same("no answer from NetworkManager: still held", (got(go(to=FAR)), d.ask("state")["vpn"]["held"]), ("no", True))
+    now = json.loads(nm.read_text())
+    networks(away=False, active=[c for c in now["active"] if c["uuid"] != WG], saved=[c for c in now["saved"] if c["uuid"] != WG])
+    time.sleep(1.5)
+    same("it does not know the VPN yet: still held", (got(go(to=FAR)), d.ask("state")["vpn"]["uuid"]), ("no", WG))
+    networks(saved=now["saved"])
+    until = time.time() + 20
+    while not d.ask("state")["vpn"]["on"] and time.time() < until:
+        time.sleep(.2)
+    same("and it comes back", d.ask("state")["vpn"]["on"], True)
+    now = json.loads(nm.read_text())
+    networks(active=[c for c in now["active"] if c["uuid"] != WG], saved=[c for c in now["saved"] if c["uuid"] != WG])
+    until = time.time() + 20
+    while d.ask("state")["vpn"]["uuid"] and time.time() < until:
+        time.sleep(.2)
+    same("a VPN that was really removed holds nothing", (d.ask("state")["vpn"]["held"], got(go(to=FAR))), (False, "yes"))
+    # The computer starts, and NetworkManager is there only after the firewall.
+    pieces = [str(x) for x in most_of_it()]
+    networks(saved=now["saved"][:1] + [{**VPNS[0], "nets": pieces}])
+    time.sleep(.6)
+    r = d.ask("vpn", WG)
+    same("a VPN that lists the internet in pieces counts as all of it", (len(pieces) > 20, r["vpn"]["held"], got(go(to=FAR))), (True, True, "no"))
+    d.ask("set", "vboot", True)
+    guard.send_signal(signal.SIGTERM)
+    guard.wait()
+    f = root / "state/guard.json"
+    f.write_text(json.dumps({**json.loads(f.read_text()), "boot": "before"}))
+    networks(away=True, active=[c for c in now["active"] if c["uuid"] != WG])
+    start()
+    d = Desktop()
+    same("at the start: held until the VPN is there", (got(go(to=FAR)), d.ask("state")["vpn"]["held"]), ("no", True))
+    networks(away=False)
+    until = time.time() + 20
+    while not d.ask("state")["vpn"]["on"] and time.time() < until:
+        time.sleep(.2)
+    same("and the VPN turns on by itself", d.ask("state")["vpn"]["on"], True)
+    d.ask("vpn", None)
+    # On strange Wi-Fi, and its server is away.
+    d.events.clear()
+    networks(active=[wifi("cafe2", "Bistro", True)], online="full", fail="Error: Connection activation failed: timeout")
+    a = d.wait("ask", kind="net")
+    d.ask("answer", a["id"], "pub")
+    same("says that the VPN could not start", (d.wait("vpn", 8, what="failed") or {}).get("name"), "My tunnel")
+    networks(fail="")
+    same("and tries again", ((d.wait("vpn", 20, what="by itself") or {}).get("name"), d.wait("vpn", .1, what="failed")), ("My tunnel", None))
+    d.ask("vpn", None)
+
+
+def most_of_it():
+    """The internet without home networks, as the WireGuard app writes it."""
+    import ipaddress
+    l = [ipaddress.ip_network("0.0.0.0/0")]
+    for x in map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+        l = [z for n in l for z in (n.address_exclude(x) if x.subnet_of(n) else [n])]
+    return l
+
+
+def around():
+    """Ways around "Block everything" and around the VPN."""
+    (root / "yes").touch()
+    from67 = lambda src, sport: outside(f"import socket;s=socket.socket(2,2);s.bind(('{src}',{sport}));s.sendto(b'x',('192.168.50.2',3002));s.settimeout(.5)\ntry:print(s.recv(9).decode())\nexcept OSError:print('no')")
+    pong = subprocess.Popen(["ip", "netns", "exec", NS, sys.executable, "-c", f"import socket\ns=socket.socket(2,2);s.bind(('{FAR}',67))\nwhile 1:\n d,a=s.recvfrom(99);s.sendto(b'pong',a)"])
+    time.sleep(.4)
+    to67 = lambda: subprocess.run([sys.executable, "-c", f"import socket;s=socket.socket(2,2);s.settimeout(1);s.sendto(b'hi',('{FAR}',67));print(s.recv(99))"], cwd="/", capture_output=True, text=True).stdout.strip()
+    # A virtual computer behind this one.
+    must(f"""ip netns add vm{NS}
+ip link add virbr0 type veth peer name v0; ip link set v0 netns vm{NS}
+ip addr add 10.55.0.1/24 dev virbr0; ip link set virbr0 up
+ip -n vm{NS} link set lo up; ip -n vm{NS} addr add 10.55.0.2/24 dev v0; ip -n vm{NS} link set v0 up; ip -n vm{NS} route add default via 10.55.0.1
+sysctl -qw net.ipv4.ip_forward=1; iptables-nft -t nat -A POSTROUTING -s 10.55.0.0/24 -o pc0 -j MASQUERADE""")
+    vm = lambda to=FAR: {"200": "yes"}.get(sh(f"ip netns exec vm{NS} curl -s -o /dev/null -m 2 -w '%{{http_code}}' http://{to}/5").stdout, "no")
+    try:
+        same("a virtual computer is online", vm(), "yes")
+        d.ask("set", "place", "cut")
+        same("everything blocked: nobody comes in from the door of address servers", (from67("198.51.100.7", 67), from67("192.168.50.9", 67), from67("198.51.100.7", 547)), ("no", "no", "no"))
+        same("and nothing goes out to it", to67(), "")
+        same("a virtual computer is blocked too", vm(), "no")
+        d.ask("set", "place", "home")
+        same("and back", vm(), "yes")
+        r = d.ask("vpn", WG)
+        same("a virtual computer does not go around the VPN, and still reaches the home network", (r["vpn"]["held"], vm(), vm("192.168.50.1"), to67()), (True, "no", "yes", ""))
+        d.ask("vpn", None)
+        # A line over DSL is called ppp0, like the way through some VPNs.
+        must("ip link set pc0 down; ip link set pc0 name ppp0; ip link set ppp0 up; ip route replace default via 192.168.50.1")
+        networks(active=[{"uuid": "99-dsl", "name": "DSL", "type": "pppoe", "dev": "ppp0"}])
+        time.sleep(1)
+        same("online over DSL", got(go(to=FAR)), "yes")
+        r = d.ask("vpn", WG)
+        same("nothing goes around the VPN there either", (r["vpn"]["held"], got(go(to=FAR))), (True, "no"))
+        d.ask("vpn", None)
+    finally:
+        pong.kill()
+        sh(f"ip netns del vm{NS}")
+
+
+def boxes():
+    """Apps with a disk of their own, such as Flatpaks, and apps that are gone before anybody can look."""
+    def box(exe, info="[Application]\nname=org.example.Clip\n", copy="Other"):
+        """The way bwrap starts one: a new root, the runtime at /usr and the app at /app."""
+        j = root / f"box{time.time_ns()}"
+        j.mkdir()
+        j.chmod(0o777)
+        code = f"""
+import os, ctypes, shutil
+c = ctypes.CDLL(None, use_errno=True); j = {str(j)!r}; u, g = os.getuid(), os.getgid()
+os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNS)
+open('/proc/self/setgroups', 'w').write('deny'); open('/proc/self/uid_map', 'w').write(f'{{u}} {{u}} 1'); open('/proc/self/gid_map', 'w').write(f'{{g}} {{g}} 1')
+m = lambda a, b, t, f: c.mount(a.encode(), b.encode(), t.encode() if t else None, f, None)
+m('none', '/', None, 0x44000); m('tmpfs', j, 'tmpfs', 0)
+for d in ('usr', 'usr/bin', 'lib', 'lib64', 'etc', 'app', 'old', 'dev'): os.mkdir(j + '/' + d)
+for d in ('lib', 'lib64', 'etc', 'dev'): m('/' + d, j + '/' + d, None, 0x5000)
+os.mkdir(j + '/usr/lib'); m('/usr/lib', j + '/usr/lib', None, 0x5000)
+for f in ('usr/bin/curl', 'app/clip'): shutil.copy({str(apps / copy)!r}, j + '/' + f)
+if {info!r} == 'pipe': os.mkfifo(j + '/.flatpak-info')
+elif {info!r} == 'zero': os.symlink('/dev/zero', j + '/.flatpak-info')
+elif {info!r}: open(j + '/.flatpak-info', 'w').write({info!r})
+assert c.syscall({155 if os.uname().machine == 'x86_64' else 41}, j.encode(), (j + '/old').encode()) == 0; os.chdir('/'); c.umount2(b'/old', 2)
+os.execv({exe!r}, [{exe!r}, '-s', '-o', '/dev/null', '-m', '4', '-w', '%{{http_code}}', 'http://{FAR}/5'])
+"""
+        return subprocess.Popen([sys.executable, "-c", code], user=1000, group=1000, extra_groups=[], cwd="/", stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    p = box("/app/clip")
+    a = d.wait("ask")
+    same("a Flatpak is known by its own name", (a and a["id"], a and d.ask("answer", a["id"], "none"), p.communicate()[0]), ("app:flat:org.example.Clip", True, "000"))
+    p = box("/usr/bin/curl", "[Application]\nname=org.example.Other\n")
+    a = d.wait("ask")
+    same("also when it runs a program of its own /usr", (a and a["id"], a and d.ask("answer", a["id"], "all"), p.communicate()[0]), ("app:flat:org.example.Other", True, "200"))
+    p = box("/usr/bin/curl", "")
+    a = d.wait("ask")
+    same("another box is not the program of the system", (a and a["id"], a and d.ask("answer", a["id"], "all"), p.communicate()[0]), ("app:box:/usr/bin/curl", True, "200"))
+    for n, info in enumerate(("pipe", "zero")):
+        t = time.time()
+        p = box("/app/clip", info)
+        a = n or d.wait("ask")
+        a and n == 0 and d.ask("answer", a["id"], "all")
+        same("a trap in place of its name: " + info, (p.communicate()[0], time.time() - t < 4, got(go())), ("200", True, "yes"))
+    size = int(next(l for l in Path(f"/proc/{guard.pid}/status").read_text().splitlines() if l.startswith("VmHWM")).split()[1])
+    same("and no memory is wasted", size < 100_000, True)
+
+    # Sends something and is gone at once.
+    heard = subprocess.Popen(["ip", "netns", "exec", NS, sys.executable, "-c", f"import socket\ns=socket.socket(2,2);s.bind(('{FAR}',9999));s.settimeout(2);n=0\ntry:\n while 1:s.recv(99);n+=1\nexcept OSError:print(n)"], stdout=subprocess.PIPE, text=True)
+    time.sleep(.4)
+    (apps / "hasty.py").write_text(f"import socket\nfor i in range(40):\n s=socket.socket(2,2);s.sendto(b'x',('{FAR}',9999));s.close()")
+    subprocess.run([sys.executable, str(apps / "hasty.py")], user=1000, group=1000, extra_groups=[], cwd="/")
+    n = int(heard.communicate()[0])
+    same("what is gone before anybody can look does not get out", n, 0)
+    # A program that hides its memory seems to belong to the administrator.
+    (apps / "shy.py").write_text(f"import ctypes,urllib.request\nctypes.CDLL(None).prctl(4,0)\nprint(urllib.request.urlopen('http://{FAR}/5',timeout=4).status,end='')")
+    p = subprocess.Popen([sys.executable, str(apps / "shy.py")], user=1000, group=1000, extra_groups=[], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd="/")
+    a = d.wait("ask", name="shy")  # the hasty one may have been seen after all, and then there is a question about it too
+    same("a shy program is asked about", (a and a["name"], a and d.ask("answer", a["id"], "all"), p.communicate()[0]), ("shy", True, "200"))
+
+
+def crowd():
+    """Another account opens as many lines to the firewall as it can."""
+    p = subprocess.Popen([sys.executable, "-c", f"import socket,time,resource\nresource.setrlimit(7,(4000,4000))\nl=[]\nfor i in range(1500):\n s=socket.socket(socket.AF_UNIX);s.settimeout(1)\n try:s.connect({str(root / 'run/guard.sock')!r});s.sendall(b'{{\"id\":1,\"op\":\"watch\"}}\\n');l.append(s)\n except OSError:pass\nprint('full',flush=True);time.sleep(60)"], user=1001, group=1001, extra_groups=[], stdout=subprocess.PIPE, text=True, cwd="/")
+    p.stdout.readline()
+    t = time.time()
+    two = Desktop()
+    same("the desktop still gets an answer", (isinstance(two.ask("state"), dict), time.time() - t < 3), (True, True))
+    q = go("Clipper")
+    a = two.wait("ask")
+    same("and apps are still asked about", (a and a["name"], a and d.ask("answer", a["id"], "none"), got(q)), ("Clipper", True, "no"))
+    same("the crowd has few lines", len(os.listdir(f"/proc/{guard.pid}/fd")) < 80, True)
+    p.kill()
 
 
 def vpn2():
@@ -479,7 +702,7 @@ def speed():
 try:
     if PART != "doors":
         begin()
-    {"apps": apps_going_out, "doors": doors, "places": places, "vpn": vpn, "vpn2": vpn2, "people": people, "speed": speed}[PART]()
+    {"apps": apps_going_out, "doors": doors, "places": places, "vpn": vpn, "vpn2": vpn2, "vpn3": vpn3, "vpn4": vpn4, "around": around, "boxes": boxes, "crowd": crowd, "people": people, "speed": speed}[PART]()
     log = (root / "log").read_text()
     same("no faults in its log", [l for l in log.splitlines() if "Traceback" in l or "rules:" in l], [])
 except Exception:

@@ -113,7 +113,7 @@ VIEWS.guard=()=>{const d=D(),v=V();return P.off?`<h3>Firewall and VPN</h3><p>${e
 /* What the firewall says by itself. */
 P.heard=m=>{if(m.ev==='stopped')toast(m.many?'Something is trying every door':'Somebody tried to get in',`${m.from}, ${m.what}. The firewall stopped it.`,'See',()=>openApp('guard','log'));
  if(m.ev==='open')toast(`${m.name} is an open network`,'Upario treats it as a public place, so nobody on it can see this computer.');
- if(m.ev==='vpn')m.what==='dropped'?toast('The VPN dropped',m.held?'The internet is blocked until it is back.':'You are online without it.','Protection',()=>openApp('guard','vpn')):m.what==='back'?toast('The VPN is back',`Connected to ${m.name}.`):toast('VPN is on',`This Wi-Fi is not your home, so Upario connected to ${m.name}.`)};
+ if(m.ev==='vpn')m.what==='dropped'?toast('The VPN dropped',m.held?'The internet is blocked until it is back.':'You are online without it.','Protection',()=>openApp('guard','vpn')):m.what==='back'?toast('The VPN is back',`Connected to ${m.name}.`):m.what==='failed'?toast('The VPN could not start',`You are on this Wi-Fi without ${m.name}. Upario keeps trying.`,'Protection',()=>openApp('guard','vpn')):toast('VPN is on',`This Wi-Fi is not your home, so Upario connected to ${m.name}.`)};
 
 /* ---------- the sample answers ---------- */
 const nap=ms=>new Promise(r=>setTimeout(r,ms));

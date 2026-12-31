@@ -42,7 +42,7 @@ def pack(*fields):
 
 def unpack(b):
     """Every field with all its values, in the order they came."""
-    at, out = 0, {}
+    at, out, many = 0, {}, 0
 
     def number():
         nonlocal at
@@ -56,6 +56,9 @@ def unpack(b):
                 return n
             shift += 7
     while at < len(b):
+        many += 1
+        if many > 10000:  # a real message has a few hundred at most, and each one takes far more room here than on the way
+            raise Bad("message")
         key = number()
         kind, k = key & 7, key >> 3
         if kind == 0:
@@ -194,7 +197,7 @@ def offline(kind, field, inside):
 # ---------- a phone that wants to send something ----------
 class Guest:
     def __init__(self, quick, sock):
-        self.q, self.hub, self.line, self.job, self.files, self.words, self.parts = quick, quick.hub, Line(sock), None, {}, {}, {}
+        self.q, self.hub, self.line, self.job, self.files, self.words, self.unasked, self.parts = quick, quick.hub, Line(sock), None, {}, {}, set(), {}
         self.open, self.got = True, {}
 
     def greet(self):
@@ -270,7 +273,7 @@ class Guest:
             del self.got[i]
             if i in self.words:
                 self.read(i, bytes(have))
-            else:
+            elif i not in self.unasked:
                 self.message(deep(unpack(bytes(have)), 2))
 
     def message(self, m):
@@ -294,6 +297,8 @@ class Guest:
             self.files[one(f, 3, int)] = len(files) - 1
         for t in map(unpack, m.get(2, [])):
             self.words[one(t, 4, int)] = one(t, 2).decode("utf-8", "replace")
+        if files:
+            self.unasked, self.words = set(self.words), {}  # the question names the files only, so words that come along with them are dropped
         if m.get(4) or not files and not self.words or len(self.files) != len(files) or self.files.keys() & self.words.keys():
             return self.no(4)
         try:

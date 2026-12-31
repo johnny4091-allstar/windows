@@ -2,7 +2,9 @@
 
 Documents, spreadsheets, slides, mail and more, running in a browser. It is not in the ISO yet.
 
-Open `index.html` in a browser. Nothing to build or install. Files stay in that browser until you save them to the computer.
+Open `index.html` in a browser. Nothing to build or install. Files stay in that browser until you save them to the computer. The same file can be open in several windows: each shows what the others saved. A copy of how a file was is kept when you start to change it and every ten minutes after that.
+
+`node office/test.mjs` checks in a real browser that nothing somebody wrote gets lost.
 
 | File | What it holds |
 | --- | --- |

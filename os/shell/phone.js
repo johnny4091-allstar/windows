@@ -34,8 +34,7 @@ const open=()=>opening??=(async()=>{const salt=rnd(8);let m;try{m=await plain('/
 const sign=(method,path,body)=>{const n=++count;return`${me.id} ${sess} ${n} ${mac(me.key,[method,path,sess,n,body].join('\n'))}`};
 const ask=async(method,path,b,again)=>{if(!sess)await open();const raw=b===undefined?'':JSON.stringify(b);
  const r=await fetch(path,{method,headers:{'X-Up':sign(method,path,method==='GET'?'':hex(sha(utf(raw)))),...(method==='GET'?{}:{'Content-Type':'application/json'})},...(method==='GET'?{}:{body:raw})});
- if(r.status===401&&!again){sess='';return ask(method,path,b,true)}
- const m=await r.json().catch(()=>({}));if(!r.ok)throw Error(m.error==='gone'?'It was stopped.':m.error||'The computer did not answer.');return m};
+ const m=await r.json().catch(()=>({}));if(r.status===401){if(m.error==='gone')throw new Gone;if(!again){sess='';return ask(method,path,b,true)}}if(!r.ok)throw Error(m.error==='gone'?'It was stopped.':m.error||'The computer did not answer.');return m};
 const post=(path,b={})=>ask('POST',path,b);
 
 /* ---------- the page ---------- */
@@ -65,8 +64,8 @@ const codeCard=t=>`<form class="card" id="typed"><h2>${esc(t)}</h2><p>On your ne
 const lost=(t,b='')=>{last='';if(KIND==='other'&&!b){show(head('')+codeCard(t==='Hello'?'Move to your new computer':t));return $('#code').focus()}show(head('')+`<section class="card"><h2>${esc(t)}</h2><p>${b||'On the computer, open Share and press New phone. Then point the camera of this phone at the code.'}</p></section>`)};
 
 /* ---------- letting this phone in ---------- */
-const pair=async code=>{const raw=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt()),salt=rnd(12),old=store.get()?.id||'';
- for(let bad=0;;){try{const m=await plain('/api/hello',{salt,mac:mac(raw,'hello\n'+salt),kind:KIND,old});bad=0;pc=m.name;
+const pair=async code=>{const raw=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt()),salt=rnd(12),m0=mac(raw,'hello\n'+salt),was=store.get(),old=was?.id||'',again=was?.key?mac(unhex(was.key),'again\n'+m0):'';/* the same phone once more proves that with its old key */
+ for(let bad=0;;){try{const m=await plain('/api/hello',{salt,mac:m0,kind:KIND,old,again});bad=0;pc=m.name;
    if(m.state==='in'){me={id:m.id,key:unhex(mac(raw,'phone\n'+salt))};store.set({id:me.id,key:hex(me.key),pc});return begin()}
    if(last!==m.number){last=m.number;show(head('One more step')+`<section class="card"><h2>Is this number on the computer too?</h2><p class="num">${esc(m.number)}</p><p>If it is the same, press Yes on the computer.</p></section>`)}}
   catch(e){if(e.code||++bad>8)return lost(e.code?e.message:'The computer does not answer',e.code?'':'Check that this phone is on the same Wi-Fi as the computer, then scan the code again.')}

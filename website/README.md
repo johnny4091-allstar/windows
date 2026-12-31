@@ -81,3 +81,5 @@ This is done. Follow it again for a new website or a new update site. Until then
 5. Remove the `X-Robots-Tag` line for `/*` in `netlify.toml` when Google may show the site.
 
 Forgot the password? Set a new `ADMIN_PASSWORD` and deploy again. That also signs everyone out.
+
+Did somebody else get to know the password? Then also open Deploys in Netlify and delete the older ones. Netlify keeps each of them at an address of its own, with the password it had then. From 0.9.1 on, the admin page only answers at the real address, but deploys from before do not know that.

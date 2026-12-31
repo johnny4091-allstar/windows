@@ -47,11 +47,15 @@ export async function setKeys(on: {key: string; who: string; at: string}[], off:
 }
 
 export async function change(which: string, to: Partial<Pick<Key, 'on' | 'who'>>) {
-  const s = store(), old = await find(which);
-  if (!old) return null;
-  const now = {...old, ...to};
-  await s.setJSON('key/' + which, now);
-  return now;
+  const s = store();
+  for (let i = 0; i < 8; i++) {
+    const there = await s.getWithMetadata('key/' + which, {type: 'json'}) as {data: Key; etag?: string} | null, old = there?.data ?? (start as Key[]).find(k => k.id === which);
+    if (!old) return null;
+    const now = {...old, ...to};
+    // Only when nobody else changed it in between, so a new name cannot switch a key on again that was just paid back.
+    if ((await s.setJSON('key/' + which, now, there ? {onlyIfMatch: there.etag!} : {onlyIfNew: true})).modified) return now;
+  }
+  throw new Error('The key is being changed by somebody else.');
 }
 
 export const shop = async (): Promise<Shop> => ({...firstShop, ...await store().get('shop', {type: 'json'}) as Partial<Shop> | null});

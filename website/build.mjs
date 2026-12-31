@@ -5,7 +5,7 @@ rmSync(here('dist'), {recursive: true, force: true});
 cpSync(here('public'), here('dist'), {recursive: true});
 for (const [from, to] of [['../preview', 'try'], ['../office', 'office']]) {
   if (!existsSync(here(from))) throw new Error(`${from} is missing. Build the website inside the whole repository.`);
-  cpSync(here(from), here('dist/' + to), {recursive: true, filter: f => !f.endsWith('README.md')});
+  cpSync(here(from), here('dist/' + to), {recursive: true, filter: f => !/(README\.md|test\.mjs)$/.test(f)});
 }
 // Visitors are not the owner: this hides the Control Desk, which only shows how keys and updates work.
 const page = here('dist/try/index.html'), s = readFileSync(page, 'utf8'), mark = '<div id="paper"></div>';

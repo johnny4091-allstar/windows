@@ -9,4 +9,4 @@ export default async (req: Request, context: Context) => {
   try { return await told(context.params.what || '', text, req.headers) ? new Response('ok') : new Response('Who is this?', {status: 400}); }
   catch (e) { console.error('paid:', (e as Error).message); return new Response('Later', {status: 500}); }
 };
-export const config: Config = {path: '/api/paid/:what', method: 'POST', rateLimit: {windowLimit: 200, windowSize: 60, aggregateBy: ['ip', 'domain']}};
+export const config: Config = {path: '/api/paid/:what', method: 'POST'};

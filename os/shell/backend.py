@@ -213,11 +213,21 @@ def about():
 def storage():
     d = shutil.disk_usage("/")
     folders = []
+
+    def measure(path):
+        try:
+            size = run("du", "-sb", path, timeout=60).split()
+            return int(size[0]) if size else 0
+        except Problem:
+            return None  # one slow folder does not keep back the others
     for key, name in (("DOCUMENTS", "Documents"), ("DOWNLOAD", "Downloads"), ("PICTURES", "Pictures"), ("MUSIC", "Music"), ("VIDEOS", "Videos")):
         path = run("xdg-user-dir", key).strip()
         if path and Path(path).is_dir() and Path(path) != Path.home():
-            size = run("du", "-sb", path, timeout=60).split()
-            folders.append({"name": name, "path": path, "size": int(size[0]) if size else 0})
+            folders.append({"name": name, "path": path})
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(5) as at_once:
+        for f, size in zip(folders, at_once.map(measure, [f["path"] for f in folders])):
+            f["size"] = size
     return {"total": d.total, "used": d.used, "free": d.free, "folders": folders, "live": LIVE}
 
 
@@ -556,7 +566,7 @@ def recheck(since=None):
             said, ticket = ask_lock(service, "check", l["id"], **l["ticket"]) if l.get("ticket") else ask_lock(service, "claim", l["id"], id=l["id"])
             if said["state"] == "ok":
                 l.update(status="active", ticket=ticket)
-            elif said["state"] != "busy":
+            elif ticket and said["state"] != "busy":  # without a signature it is not the maker who says so
                 l["status"], l["name"] = "off" if said["state"] == "unknown" else said["state"], said.get("name", "")
         put_away("licence.json", json.dumps(l))
     if since and (not l or l["status"] != "active"):

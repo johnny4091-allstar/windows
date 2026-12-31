@@ -25,6 +25,8 @@ apt-get update -q
 # Anything added to packages.list since the base was made, and any security fixes since then.
 apt-get install -y -q --no-install-recommends $(cat /tmp/packages)
 apt-get dist-upgrade -y -q
+# A newer kernel since the base was made: the disc has room for one only.
+new=$(ls /boot/vmlinuz-* | sort -V | tail -1); for k in /boot/vmlinuz-*; do [ "$k" = "$new" ] || apt-get purge -y -q "linux-image-${k#/boot/vmlinuz-}"; done
 apt-get install -y -q --no-install-recommends -o Dpkg::Options::=--force-confold /tmp/desktop.deb
 echo 'en_US.UTF-8 UTF-8' > /etc/locale.gen; locale-gen; update-locale LANG=en_US.UTF-8
 echo upario > /etc/hostname; printf '127.0.0.1\tlocalhost\n127.0.1.1\tupario\n' > /etc/hosts

@@ -3,6 +3,7 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto';
 import {id, keyFrom, pretty, send, setKeys, store, tidyWho} from './keys.mts';
 import {inside} from './door.mts';
+import {broken} from './file.mts';
 import {type Got, type Mode, real, Refused, type Way} from './way.mts';
 import {stripe} from './stripe.mts';
 import {paypal} from './paypal.mts';
@@ -35,8 +36,8 @@ export async function stands(site: string) {
 // What this visitor can pay with. With test money only the owner can buy, so nobody else gets a key for nothing.
 export async function offered(req: Request, s: Sale) {
   if (!s.cents) return [];
-  const st = await stands(siteOf(req)), own = inside(req);
-  return BY.filter(by => st[by].ready && (st[by].mode === 'live' ? s.open : own)).map(by => ({by, test: st[by].mode === 'test'}));
+  const own = inside(req), [st, stuck] = await Promise.all([stands(siteOf(req)), s.open ? broken() : false]);
+  return BY.filter(by => st[by].ready && (st[by].mode === 'live' ? s.open && !stuck : own)).map(by => ({by, test: st[by].mode === 'test'}));
 }
 export async function ready(site: string) {
   const st = await stands(site);
@@ -95,11 +96,9 @@ export async function payBack(order: string) {
   if (!o) return false;
   const w = WAYS[o.by], mode = await w.mode();
   if (o.live && mode !== 'live') throw new Refused(`This was paid with real money. Put the live key of ${w.name} back into Netlify first.`);
-  if (o.state === 'paid') {
-    if (o.live || mode === 'test') await w.back(o.pay);
-    await changeOrder(order, x => ({state: 'back', back: x.cents}));
-  }
-  await stop(o);
+  if (o.state === 'paid' && (o.live || mode === 'test')) await w.back(o.pay);
+  await stop(o); // before the order says so: if this fails, the button is still there
+  if (o.state === 'paid') await changeOrder(order, x => ({state: 'back', back: x.cents}));
   return true;
 }
 
@@ -118,6 +117,6 @@ export async function told(by: string, text: string, head: Headers) {
   const was = x.order ? (await orderAt(x.order))?.data : null;
   if (!was || was.by !== by || was.pay !== x.pay) return true; // something else that is sold with the same account
   const now = await changeOrder(was.order, o => ({...(x.fight === undefined ? {} : {fight: x.fight}), back: x.full ? o.cents : Math.max(o.back, x.back || 0), ...(x.full ? {state: 'back' as const} : {})}));
-  if (now && x.full && was.state === 'paid') await stop(now);
+  if (now && x.full) await stop(now); // also when the order says it already, in case it broke off here the last time
   return true;
 }

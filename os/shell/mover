@@ -5,7 +5,7 @@
   mover marks           puts bookmarks that are still waiting into Firefox
 Every file is read back from this disk after copying and compared. Nothing that is here already is overwritten: the same file is left alone, a
 different one with the same name gets a number. Started again after an interruption, it goes on with what is missing."""
-import errno, hashlib, json, os, re, shutil, signal, socket, sqlite3, stat, struct, subprocess, sys, time
+import errno, fcntl, hashlib, json, os, re, shutil, signal, socket, sqlite3, stat, struct, subprocess, sys, time
 from pathlib import Path
 
 HOME = Path.home()
@@ -371,12 +371,24 @@ def in_use():
     return subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "firefox.*|firefox-esr"], capture_output=True).returncode == 0
 
 
+def alone():
+    """Goes on in a small network of its own, where nobody else can be. Whoever reaches the door that Firefox is led through could do
+    anything in it, and on the computer's own network that door would be open to every account."""
+    me, us = os.getuid(), os.getgid()
+    os.unshare(os.CLONE_NEWUSER | os.CLONE_NEWNET)
+    for name, text in (("setgroups", "deny"), ("uid_map", f"{me} {me} 1"), ("gid_map", f"{us} {us} 1")):
+        Path("/proc/self/" + name).write_text(text)
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        fcntl.ioctl(s, 0x8914, struct.pack("16sh14x", b"lo", 1))  # SIOCSIFFLAGS: switch on the line from this computer to itself
+
+
 class Fox:
     """Firefox itself puts the bookmarks in, without showing a window, so its own files stay in order."""
 
     def __init__(self):
+        alone()
         self.p = subprocess.Popen(["firefox-esr", "--headless", "--marionette", "--remote-allow-system-access", "about:blank"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.n, until = 0, time.monotonic() + 60
+        self.n, until = 0, time.monotonic() + 240  # the first start on an old computer with a busy disk takes its time
         while True:
             try:
                 self.s = socket.create_connection(("127.0.0.1", 2828), 2)
@@ -385,7 +397,7 @@ class Fox:
                 if time.monotonic() > until or self.p.poll() is not None:
                     raise RuntimeError("Firefox did not start")
                 time.sleep(.3)
-        self.s.settimeout(120)
+        self.s.settimeout(420)
         self.f = self.s.makefile("rb")
         self.read()
 

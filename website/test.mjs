@@ -34,6 +34,13 @@ try {
   // Too many tries stop that address only, even with the right password.
   for (let i = 0; i < 8; i++) await post('in', {password: 'no' + i}, {'x-test-ip': '10.0.0.9'});
   ok('too many tries', (await post('in', {password: env.ADMIN_PASSWORD}, {'x-test-ip': '10.0.0.9'}))[0] === 429);
+  // All at once does not get more tries, and a whole block of long addresses is one place. A block next door is another one.
+  const rush8 = await Promise.all(Array.from({length: 40}, (_, i) => post('in', {password: 'no' + i}, {'x-test-ip': '10.0.0.77'}))); ok('forty at the same moment', rush8.filter(r => r[0] === 401).length <= 8 && rush8.filter(r => r[0] === 429).length >= 32);
+  for (let i = 0; i < 8; i++) await post('in', {password: 'no'}, {'x-test-ip': `2001:db8:7:9:${i}::${i + 1}`});
+  ok('many addresses of one home', (await post('in', {password: 'no'}, {'x-test-ip': '2001:0DB8:7:9:ffff::1'}))[0] === 429 && (await post('in', {password: 'no'}, {'x-test-ip': '2001:db8:8:9::1'}))[0] === 401);
+  for (let i = 0; i < 8; i++) await post('in', {password: 'no'}, {'x-test-ip': '10.0.0.88'}); ok('the old kind of address, wrapped in a new one', (await post('in', {password: 'no'}, {'x-test-ip': '::ffff:10.0.0.88'}))[0] === 429 && (await post('in', {password: 'no'}, {'x-test-ip': '::ffff:10.0.0.89'}))[0] === 401);
+  // Earlier versions of the website stay at addresses of their own.
+  env.URL = 'https://upario.example'; ok('not at an old address', (await get('/api/admin/me'))[0] === 403 && (await post('in', {password: env.ADMIN_PASSWORD}))[0] === 403); env.URL = base; ok('but at the real one', (await get('/api/admin/me'))[0] === 200); env.URL = '';
   let c; [st, , c] = await post('in', {password: env.ADMIN_PASSWORD});
   ok('signed in', st === 200 && /^__Host-upario=/.test(c) && /HttpOnly/.test(c) && /Secure/.test(c) && /SameSite=Strict/.test(c) && (await get('/api/admin/me'))[1].in);
   // A changed or old cookie does not work.
@@ -62,6 +69,9 @@ try {
   // Two changes at the same moment both count.
   [st, d] = await post('make', {who: 'Many', count: 20}); await Promise.all(d.made.map(k => post('change', {id: print(k), on: false}))); p = await pub();
   ok('changes at the same time', d.made.every(k => !p.active.includes(print(k))) && p.active.length === before + 3);
+  // A new name and switching off at the same moment: it stays off.
+  await Promise.all(d.made.slice(0, 6).map(k => post('change', {id: print(k), on: true}))); await Promise.all(d.made.slice(0, 6).flatMap(k => [post('change', {id: print(k), who: 'Renamed'}), post('change', {id: print(k), on: false}), post('change', {id: print(k), who: 'Renamed'})]));
+  { const l = (await get('/api/admin/keys'))[1].keys; ok('a rename does not switch a key on again', d.made.slice(0, 6).every(k => {const r = l.find(x => x.id === print(k)); return !r.on && r.who === 'Renamed';})); }
   // Price and trial.
   for (const b of [{url: 'javascript:alert(1)', trial: 14}, {url: 'http://x.example', trial: 14}, {url: 'https://x.example/"><script>', trial: 14}, {trial: -1}, {trial: 1000}, {trial: 'x'}]) ok('bad shop', (await post('shop', b))[0] === 400);
   await post('shop', {one: '29', url: 'https://shop.example/upario', trial: 30}); ok('shop saved', JSON.stringify((await get('/api/shop'))[1]) === JSON.stringify({price: '$29', url: 'https://shop.example/upario', trial: 30}));
@@ -95,7 +105,7 @@ try {
   ok('a key nobody made', (await act({do: 'lock', key: '0'.repeat(25), ...A})).state === 'unknown' && (await act({do: 'claim', id: 'c'.repeat(64), ...A})).state === 'unknown');
   // The marks of all keys are public, so a mark alone never activates a new key, only once one from before there were locks.
   ok('a mark is not a key', (await act({do: 'claim', id: print(K[1]), ...B})).state === 'again' && !(await row(K[1])).pc);
-  const early = (await get('/api/admin/keys'))[1].keys.at(-1).id; ok('an early key locks by itself', (await act({do: 'claim', id: early, ...A})).state === 'ok' && (await act({do: 'claim', id: early, ...B})).state === 'other' && (await act({do: 'claim', id: early, ...A})).state === 'ok');
+  const early = (await get('/api/admin/keys'))[1].keys.at(-1).id; ok('an early key locks by itself', (await act({do: 'claim', id: early, ...A})).state === 'ok' && (await act({do: 'claim', id: early, ...B})).state === 'other' && (await act({do: 'claim', id: early, ...A})).state === 'ok'); t = await act({do: 'claim', id: early, ...B}); ok('and does not tell strangers whose it is', !('name' in t) && !('since' in t));
   await post('free', {id: early}); ok('but only once', (await act({do: 'claim', id: early, ...B})).state === 'again');
   const rush = await Promise.all(Array.from({length: 8}, (_, i) => act({do: 'lock', key: K[2], ...pc('r' + i)}))); ok('eight at the same moment, one gets it', rush.filter(r => r.state === 'ok').length === 1 && rush.every(r => ['ok', 'other', 'busy'].includes(r.state)));
   const thin = {...A, parts: ['', '', A.parts[2], A.parts[3]]}; ok('a computer that tells less', (await act({do: 'lock', key: K[3], ...thin})).state === 'ok' && (await act({do: 'lock', key: K[3], ...B})).state === 'other');
@@ -106,6 +116,8 @@ try {
   t = await act({do: 'trial', ...T, parts: T.parts.map((x, i) => i === 2 ? '' : x)}); ok('the install disc does not know the disk, and finds it', t.id === its && t.parts.join() === T.parts.join());
   t = await act({do: 'trial', ...T, parts: T.parts.map((x, i) => i === 2 ? part('disk 2') : x)}); ok('nor does a new disk', t.id === its && t.parts[2] === part('disk 2'));
   t = await act({do: 'trial', ...T, parts: T.parts.map((x, i) => i === 2 ? part('disk 2') : i === 3 ? part('card 2') : x)}); ok('or later a new network card', t.id === its);
+  { const H = pc('h'), h = await act({do: 'trial', ...H}); t = await act({do: 'trial', ...H, parts: [H.parts[0], H.parts[1], part('disk 3'), '']}); ok('a new disk while the network chip is off', t.id === h.id);
+    t = await act({do: 'trial', ...H, parts: [H.parts[0], H.parts[1], '', part('card 3')]}); ok('a new network card, seen from the install disc', t.id === h.id); }
   t = await act({do: 'trial', ...pc('y'), parts: [T.parts[0], ...pc('y').parts.slice(1)]}); ok('one part in common is another computer', t.id !== its && days(t) === 30);
   t = await act({do: 'trial', ...pc('v'), since: Date.now() - 20 * 864e5}); ok('one from before goes on where it was', days(t) === 10); ok('and only once', days(await act({do: 'trial', ...pc('v'), since: Date.now() - 1000})) === 10);
   for (const [i, since] of [Date.now() + 9e8, 5, 'x', -1, null, 1e30].entries()) ok('a strange start, ' + since, days(await act({do: 'trial', ...pc('w' + i), since})) === 30);
@@ -115,6 +127,7 @@ try {
   t = await act({do: 'trial', ...pc('z'), since: Date.now() - 200 * 864e5}); ok('one that is over', days(t) < 0); await post('more', {id: t.id}); ok('gets 14 from today', days(await act({do: 'trial', ...pc('z')})) === 14);
   ok('no such trial', (await post('more', {id: 'x'}))[0] === 404 && (await post('more', {id: 'a'.repeat(16)}))[0] === 404 && (await post('more', {}))[0] === 404);
   { const mine = jar; jar = ''; ok('trials need sign-in', (await get('/api/admin/trials'))[0] === 401 && (await post('more', {id: its}))[0] === 401); jar = mine; }
+  { const many = []; for (let i = 0; i < 75; i += 5) many.push(...await Promise.all([0, 1, 2, 3, 4].map(j => act({do: 'trial', ...pc('m' + (i + j))}, {headers: {'x-test-ip': '10.9.9.9'}})))); const got = many.filter(r => r.state === 'trial').length; ok('one place cannot start trials without end', got > 50 && got <= 60 && (await act({do: 'trial', ...pc('m' + many.findIndex(r => r.state === 'trial'))}, {headers: {'x-test-ip': '10.9.9.9'}})).state === 'trial' && (await act({do: 'trial', ...pc('n')}, {headers: {'x-test-ip': '10.9.9.8'}})).state === 'trial'); }
   ok('a trial is no key', (await act({do: 'check', ...tr.ticket, ...T})).state === 'http 400' && (await act({do: 'free', ...tr.ticket, ...T})).state === 'http 400');
   for (const b of [{parts: []}, {parts: ['', '', '', '']}, {parts: A.parts.map(() => 'x')}, {code: '<b>'}, {nonce: 'short'}, {do: 'nothing'}, {key: 'abc'}, {key: {}}]) ok('nonsense', (await act({do: 'lock', key: K[1], ...A, ...b})).state === 'http 400'); ok('too long', (await act({do: 'lock', key: K[1], ...A, x: 'x'.repeat(6000)})).state === 'http 400');
   ok('the secret stays inside', !JSON.stringify([await pub(), (await get('/api/admin/keys'))[1]]).includes('secret') && (await act({do: 'lock', key: K[1], ...A, name: ' <i>PC</i>\n'})).state === 'ok' && (await row(K[1])).pc === '<i>PC</i>');

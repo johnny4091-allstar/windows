@@ -35,9 +35,10 @@ export const stripe: Way = {
     }, b.order)).url;
   },
   async look(session) {
-    const s = await api('checkout/sessions/' + session);
+    const s = await api('checkout/sessions/' + session + '?expand[]=payment_intent.latest_charge'), p = s.payment_intent;
     if (!s.metadata?.upario || s.livemode !== (mode() === 'live') || s.payment_status !== 'paid') return null; // not paid, or something else that is sold with the same account
-    return {order: String(s.client_reference_id || ''), pay: String(s.payment_intent || ''), n: Number(s.metadata.n), cents: s.amount_total, cur: s.currency, who: s.customer_details?.name, mail: s.customer_details?.email, at: new Date((s.created || Date.now() / 1000) * 1000).toISOString(), live: s.livemode};
+    if (p?.latest_charge?.refunded) return null; // paid back before we heard of it, and Stripe still calls that paid
+    return {order: String(s.client_reference_id || ''), pay: String(p?.id || p || ''), n: Number(s.metadata.n), cents: s.amount_total, cur: s.currency, who: s.customer_details?.name, mail: s.customer_details?.email, at: new Date((s.created || Date.now() / 1000) * 1000).toISOString(), live: s.livemode};
   },
   async back(pay) { try { await api('refunds', {payment_intent: pay}); } catch (e) { if ((e as Refused).code !== 'charge_already_refunded') throw e; } },
   async hooked(url) {const h = await known(); return !!h && h.of === mark() && h.url === url;},
@@ -54,7 +55,9 @@ export const stripe: Way = {
     const want = createHmac('sha256', h.secret).update(`${t}.${text}`).digest();
     if (![...seal.matchAll(/(?:^|,)v1=([0-9a-f]{64})/g)].some(m => timingSafeEqual(Buffer.from(m[1], 'hex'), want))) return null;
     const e = JSON.parse(text), o = e.data?.object || {}, type = String(e.type);
-    if (e.livemode !== (mode() === 'live')) return {};
+    // Real money while the test key is in: Stripe has to tell us again later, or the sale would be lost.
+    if (e.livemode && mode() !== 'live') throw new Refused('A real payment, but the live key of Stripe is not in Netlify.');
+    if (!e.livemode && mode() === 'live') return {};
     if (type.startsWith('checkout.session.')) return {session: String(o.id)};
     if (type !== 'charge.refunded' && !type.startsWith('charge.dispute.')) return {};
     // Not every call says which order it is about, so ask for the payment itself.
