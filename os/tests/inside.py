@@ -70,7 +70,7 @@ for a in 203.0.113.66 203.0.113.10; do $W addr add $a/32 dev lo; done; ip netns 
 WEB = """import http.server, socket, struct, threading
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
-        t = s.client_address[0].encode(); s.send_response(200); s.send_header('content-length', len(t)); s.end_headers(); s.wfile.write(t)
+        t = s.client_address[0].encode(); open('/var/tmp/inside/web', 'a').write(s.path + '\\n'); s.send_response(200); s.send_header('content-length', len(t)); s.end_headers(); s.wfile.write(t)
     def log_message(*a): pass
 def dns(ip):
     u = socket.socket(socket.AF_INET, socket.SOCK_DGRAM); u.bind((ip, 53))
@@ -132,7 +132,16 @@ protect.guard("app", me, "home")
 same("home only", app(3), "no")
 protect.guard("app", me, "all")
 same("allowed again", app(), "10.77.0.2")
-start = time.time()
+# Firefox puts itself into boxes of its own. It is still the Firefox that came with Upario, so nobody is asked.
+fox = shutil.which("firefox") or shutil.which("firefox-esr")
+if fox:
+    (D / "fox").mkdir()
+    os.chown(D / "fox", 1000, 1000)
+    b = subprocess.Popen([fox, "--headless", "--no-remote", "--profile", str(D / "fox"), "http://203.0.113.66/fox"], user=1000, group=1000, extra_groups=[], cwd="/", env={**os.environ, "HOME": str(D / "fox")}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    came = until(lambda: "/fox" in (D / "web").read_text().split(), 60)
+    same("Firefox goes through without a question", (bool(came), [a["name"] for a in person("state")["asks"]]), (True, []))
+    os.killpg(b.pid, 15)
+    b.wait()
 KNOCK = "import socket,sys;s=socket.socket();s.settimeout(1.5);print(s.connect_ex(('10.77.0.2',int(sys.argv[1]))))"
 serve = subprocess.Popen([sys.executable, "-m", "http.server", "4321"], user=1000, group=1000, cwd="/", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 until(lambda: sh("ss -ltn | grep -q :4321 && echo y").stdout, 10)
@@ -178,6 +187,16 @@ same("it comes back by itself", bool(until(lambda: state()["vpn"]["on"], 60)), T
 same("and works", until(lambda: (r := app(4)) != "no" and r, 15), "10.8.0.2")
 same("disconnects", protect.guard("vpn", None)["vpn"]["on"], False)
 same("back to the usual way", app(), "10.77.0.2")
+for wait in (.05, .4, 1):
+    t = threading.Thread(target=lambda: subprocess.run([sys.executable, "-B", "-c", "import sys;sys.path.insert(0,'/usr/lib/updraft');import protect;protect.guard('vpn',sys.argv[1])", one], capture_output=True))
+    t.start()
+    until(lambda: state()["vpn"]["busy"], 10)
+    time.sleep(wait)
+    protect.guard("vpn", None)
+    t.join()
+    time.sleep(4)
+    v = state()["vpn"]
+    same(f"switched off {wait} s after it began to connect, it stays off", (v["on"], v["dropped"], v["uuid"], app()), (False, False, "", "10.77.0.2"))
 
 print("WireGuard, typed and scanned")
 r = protect.vpn_type("wg", {"name": "home-router", "server": "203.0.113.10", "address": "10.8.0.3", "dns": "203.0.113.10", "key": B, "public": pub(X)})
