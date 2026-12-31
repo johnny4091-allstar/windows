@@ -147,7 +147,7 @@ License keys decide who gets new versions once the 14-day trial ends. Each compu
 
 ## Project status
 
-Version 0.9.0 is a preview. Until version 0.4.0 the system was called Updraft.
+Version 0.9.1 is a preview. Until version 0.4.0 the system was called Updraft.
 
 - **Tested on simulated computers:** installing, starting and signing in on UEFI, Secure Boot and older BIOS computers, the USB stick, and updates. Also signing in with a PIN, locking, two monitors and the keyboard on the screen.
 - **Tested in App Depot:** adding, opening and removing programs from both sources, and a program made for Windows. Not every one of the 340 has been opened.

@@ -58,3 +58,5 @@ xorriso -as mkisofs -quiet -iso-level 3 -r -J -joliet-long -volid "UPARIO" -o "$
   -eltorito-alt-boot -e --interval:appended_partition_2:all:: -no-emul-boot "$I"
 (cd "$(dirname "$OUT")" && sha256sum "$(basename "$OUT")" > "$(basename "$OUT").sha256")
 ls -lh "$OUT"
+# Upario Setup for Windows sets aside this much room for it (Need in setup/Windows.cs). A larger one would only fail on the customer's computer.
+[ "$(stat -c %s "$OUT")" -lt $((1900 << 20)) ] || { echo 'The ISO is larger than the 1900 MB that os/setup/Windows.cs sets aside. Raise Need and the size of the stick there.' >&2; exit 1; }

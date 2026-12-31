@@ -43,7 +43,7 @@ ok(/default-src 'none'/.test((await ask('GET','/')).head['content-security-polic
 /* ---------- a phone, spoken to by hand ---------- */
 const code=async()=>{const s=await pc.do('code');return Buffer.from(s.pair.url.split('#p')[1],'base64url')};
 class Hand{constructor(id,key){this.id=id;this.key=key;this.n=0}
- static async in(name='Hand'){const c=await code(),salt=randomBytes(12).toString('hex'),b={salt,mac:mac(c,'hello\n'+salt),kind:'android'},say=()=>ask('POST','/api/hello',{head:J,body:JSON.stringify(b)}).then(r=>JSON.parse(r.body));const w=await say();ok(w.state==='wait'&&w.number===pc.s.pair.number,'both screens show the same number');
+ static async in(name='Hand'){const c=await code(),salt=randomBytes(12).toString('hex'),b={salt,mac:mac(c,'hello\n'+salt),kind:'android'},say=()=>ask('POST','/api/hello',{head:J,body:JSON.stringify(b)}).then(r=>JSON.parse(r.body));const w=await say();await until(()=>pc.s.pair?.number===w.number,'the number arrives').catch(()=>{});ok(w.state==='wait'&&w.number===pc.s.pair?.number,'both screens show the same number');
   const other=await ask('POST','/api/hello',{head:J,body:JSON.stringify({salt:'b'.repeat(16),mac:mac(c,'hello\n'+'b'.repeat(16))})});ok(other.code===409,'a code lets in one phone');
   await pc.do('let',true,name);const i=await say();ok(i.state==='in','the phone is in');return new Hand(i.id,createHmac('sha256',c).update('phone\n'+salt).digest())}
  async open(){const r=JSON.parse((await ask('POST','/api/session',{head:J,body:JSON.stringify({id:this.id,salt:'s'})})).body);ok(r.mac===mac(this.key,`here\ns\n${r.session}`),'the computer proves itself');this.s=r.session;this.n=0}

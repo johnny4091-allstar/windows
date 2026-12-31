@@ -34,8 +34,7 @@ const open=()=>opening??=(async()=>{const salt=rnd(8);let m;try{m=await plain('/
 const sign=(method,path,body)=>{const n=++count;return`${me.id} ${sess} ${n} ${mac(me.key,[method,path,sess,n,body].join('\n'))}`};
 const ask=async(method,path,b,again)=>{if(!sess)await open();const raw=b===undefined?'':JSON.stringify(b);
  const r=await fetch(path,{method,headers:{'X-Up':sign(method,path,method==='GET'?'':hex(sha(utf(raw)))),...(method==='GET'?{}:{'Content-Type':'application/json'})},...(method==='GET'?{}:{body:raw})});
- if(r.status===401&&!again){sess='';return ask(method,path,b,true)}
- const m=await r.json().catch(()=>({}));if(!r.ok)throw Error(m.error==='gone'?'It was stopped.':m.error||'The computer did not answer.');return m};
+ const m=await r.json().catch(()=>({}));if(r.status===401){if(m.error==='gone')throw new Gone;if(!again){sess='';return ask(method,path,b,true)}}if(!r.ok)throw Error(m.error==='gone'?'It was stopped.':m.error||'The computer did not answer.');return m};
 const post=(path,b={})=>ask('POST',path,b);
 
 /* ---------- the page ---------- */

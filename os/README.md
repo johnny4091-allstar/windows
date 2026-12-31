@@ -171,31 +171,31 @@ The start menu stays hidden, unless there is another system such as Windows. Hol
 
 The window is in `../preview/move.js`, and `shell/native-move.js` connects it.
 
-- **From a disk**, in this computer or by USB: `shell/windisk` opens it as administrator, for reading only and for the person who asked. `shell/mover` then copies as that person. It reads every copy back, never writes over a file, and goes on where it stopped.
+- **From a disk**, in this computer or by USB: `shell/windisk` opens it as administrator, for reading only and for the person who asked. The folders it opens disks in belong to the administrator, so nobody can lead a disk to another place. `shell/mover` then copies as that person. It reads every copy back, never writes over a file, and goes on where it stopped.
 - **Disks locked by BitLocker** open with their 48-digit recovery key. The key is used once and stored nowhere.
 - **From an old computer over the home network:** `shell/share` serves a page, and the old computer opens it in its browser with a code. This brings files only. The connection is not encrypted beyond the Wi-Fi's own encryption.
-- **Bookmarks** of Chrome, Edge, Brave, Opera, Vivaldi and Firefox go into Firefox. When that fails, they are in a page in Documents that every browser can import.
+- **Bookmarks** of Chrome, Edge, Brave, Opera, Vivaldi and Firefox go into Firefox. Firefox runs in a small network of its own meanwhile, where no other account can reach it. When that fails, they are in a page in Documents that every browser can import.
 - **What cannot come over:** Windows programs, saved passwords, Wi-Fi passwords, and files that are only in OneDrive. The window says so, and offers a program from App Depot for each program it knows (`SWAPS` in `move.js`).
-- **Test it** with `python3 os/tests/move.py`, with real Firefox bookmarks by adding `firefox`, and `node os/tests/old.mjs` for the old computer.
+- **Test it** with `python3 os/tests/move.py`, with real Firefox bookmarks by adding `firefox`, `sudo python3 os/tests/windisk.py` for the disks, and `node os/tests/old.mjs` for the old computer.
 
 ## Sharing with a phone
 
 `shell/share` is the computer's side. Phones open a page from it, `phone.html`, so they need no app. `shell/near.py` makes the laptop's own Wi-Fi and speaks Quick Share, Android's way to send to devices nearby. The window is in `../preview/share.js`.
 
-- **Known phones only:** a phone scans a code once and gets a secret of its own. Every request is signed with it, and a code works for one phone and a short time.
+- **Known phones only:** a phone scans a code once and gets a secret of its own. Every request is signed with it, and a code works for one phone and a short time. A phone that scans a second code keeps its place only when it can prove that it is the same one.
 - **The connection is not encrypted beyond the Wi-Fi's own encryption**, because phones refuse pages with a certificate they do not know. Others on the same Wi-Fi cannot send or change anything, but someone who breaks into the Wi-Fi could watch.
 - **The firewall** opens one door for it, on home networks only. In public places the laptop's own Wi-Fi is the way.
-- **Test it** with `node os/tests/share.mjs`. It uses browsers that behave like an iPhone and an Android phone. It has not met a real phone yet.
+- **Test it** with `node os/tests/share.mjs` and `node os/tests/quick.mjs`. They use browsers that behave like an iPhone and an Android phone, and a made-up Quick Share phone. It has not met a real phone yet.
 
 ## Firewall and VPN
 
 `shell/guard` is Upario's own firewall. It runs from before the first network connection and uses nftables, the filter inside Linux. Linux hands it the first packet of each new connection. It finds the app behind it and says yes or no, and everything after that stays inside Linux at full speed. A new connection waits about 2 ms for this.
 
 - **Coming in:** everything is refused, except doors that were opened for the home network.
-- **Going out:** the programs that come with Upario go through. Any other app waits until the person answers. Each app can have the internet, the home network only, or nothing.
+- **Going out:** the programs that come with Upario go through. Any other app waits until the person answers. Each app can have the internet, the home network only, or nothing. When a person's program cannot be found out, the answer is no. An app that hides in a box of its own is asked about as what it is, not as the program it pretends to be. Virtual computers follow the same rules.
 - **Nobody to ask:** right after signing in, a new app waits until the desktop is there. When nobody is signed in at the screen, it goes through, and the question comes the next time.
-- **Places:** each network is home or public. In a public place every door is closed. An open Wi-Fi is always public.
-- **VPN:** WireGuard, OpenVPN and work VPNs (IKEv2), from a file, a code to scan or typed in. While a VPN is meant to be on, nothing leaves the computer outside it.
+- **Places:** each network is home or public. In a public place every door is closed. An open Wi-Fi is always public. A cable network is known by its router, so the same socket in another building is a new place.
+- **VPN:** WireGuard, OpenVPN and work VPNs (IKEv2), from a file, a code to scan or typed in. While a VPN is meant to be on, nothing leaves the computer outside it. When it cannot start, the person is told, and it is tried again and again.
 - **Password:** turning the firewall off or opening a door asks for an administrator's password.
 
 `shell/protect.py` is the side of the desktop and adds the VPNs. The pages are in `../preview/guard.js`.
@@ -204,6 +204,12 @@ What it does not do: it is not a virus scanner. A harmful program that already r
 
 - **Test it** with `sudo python3 os/tests/guard.py`. It sends real packets through small networks inside your computer and takes about 20 seconds.
 - **Test it for real** in a virtual PC without a network card, started from the ISO: `python3 os/tests/inside.py`. This uses the real kernel, the real NetworkManager and real WireGuard and OpenVPN servers.
+
+## The desktop page
+
+The desktop is `../preview`, and the files named `native` in `shell` connect it to the system.
+
+- **Test it** with `node os/tests/desk.mjs`, in a browser with a stand-in for the system behind it.
 
 ## Faster uploads
 
@@ -240,7 +246,7 @@ So it helps most on weak Wi-Fi and long distances. It cannot make a connection f
 | `packages.list` | Everything installed from Debian |
 | `setup/` | Upario Setup, the Windows program customers download |
 | `stages/` | The build steps |
-| `tests/` | Made-up computers to test `hardware.py` with, and the checks for keys, the firewall and VPNs, the setup, the installer, sharing, the sign-in screen and moving in |
+| `tests/` | Made-up computers to test `hardware.py` with, and the checks for the desktop page, keys, the firewall and VPNs, the setup, the installer, sharing, the sign-in screen and moving in |
 
 ## The old name
 

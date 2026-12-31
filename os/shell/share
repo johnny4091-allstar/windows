@@ -681,10 +681,16 @@ class Visit(http.server.BaseHTTPRequestHandler):
         pass
 
     def parse_request(self):
-        """A phone keeps its line open between two requests. Once sharing is switched off, that line leads nowhere either."""
-        if super().parse_request() and self.server is hub.serving:
+        """A phone keeps its line open between two requests. Once sharing is switched off, that line leads nowhere either.
+        Only one that was just removed still hears about it, so its page does not wait for ever."""
+        if not super().parse_request():
+            return False
+        if self.server is hub.serving:
             return True
         self.close_connection = True
+        who = self.headers.get("X-Up", "").split(" ")[0]
+        if who and who not in hub.phones:
+            self.give({"error": "gone"}, 401)
         return False
 
     def give(self, data, code=200, kind="application/json", **more):
