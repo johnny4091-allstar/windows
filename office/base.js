@@ -5,7 +5,8 @@ const make=h=>{const t=document.createElement('template');t.innerHTML=h.trim();r
 const uid=()=>'x'+Math.random().toString(36).slice(2,10);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const copy=o=>JSON.parse(JSON.stringify(o));
-const later=(f,ms)=>{let t=0,last;const g=(...a)=>{last=a;clearTimeout(t);t=setTimeout(()=>{t=0;f(...last)},ms)};g.now=()=>{if(t){clearTimeout(t);t=0;f(...last)}};return g};
+/* Runs f when nothing has happened for ms, and with most given at the latest that long after the first call. */
+const later=(f,ms,most)=>{let t=0,last,from;const run=()=>{clearTimeout(t);t=0;f(...last)},g=(...a)=>{last=a;if(!t)from=Date.now();clearTimeout(t);t=setTimeout(run,most?Math.max(0,Math.min(ms,from+most-Date.now())):ms)};g.now=()=>{if(t)run()};return g};
 const phone=()=>innerWidth<=760;
 const DAY=864e5, today=(d=new Date())=>new Date(d.getFullYear(),d.getMonth(),d.getDate());
 const plusDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n,d.getHours(),d.getMinutes());
@@ -40,28 +41,74 @@ const G={undo:'M7 4 3.500 7.500 7 11M3.500 7.500H12a4.500 4.500 0 0 1 0 9H8',red
 const g=k=>`<svg class="g" viewBox="0 0 20 20" aria-hidden="true"><path d="${G[k]||''}"/></svg>`;
 
 /* ---------- saved files ---------- */
-/* Everything stays in this browser. Files and each app's own records share one store. */
-const Store={map:new Map(),db:null,ok:false,
+/* Everything stays in this browser. Files and each app's own records share one store. The office can be open in several windows: each save
+   leaves a new number in localStorage, and the other windows then fetch what changed. Earlier copies of a file are records of their own,
+   "old-<file>-<time>-<size>", and are read only when somebody asks for them. */
+const REV='upario-office-', rev=id=>{try{return localStorage.getItem(REV+id)||''}catch{return''}}, setRev=(id,v)=>{try{v?localStorage.setItem(REV+id,v):localStorage.removeItem(REV+id)}catch{}};
+const olds=id=>IDBKeyRange.bound(`old-${id}-`,`old-${id}.`), answer=r=>new Promise((y,n)=>{r.onsuccess=()=>y(r.result);r.onerror=()=>n(r.error)});
+/* Pictures inside texts, each kept once. Undo and the check for changes hold many texts, and most share the same pictures. */
+let pics=[],picAt=new Map();
+const pack=t=>t.replace(/data:[\w/+.-]+;base64,[\w+/=]{2000,}/g,p=>{if(!picAt.has(p)){picAt.set(p,pics.length);pics.push(p)}return `\u0001${picAt.get(p)}\u0001`}), unpack=t=>t.replace(/\u0001(\d+)\u0001/g,(_,n)=>pics[n]);
+/* Takes over what another window saved. Objects that are in use here stay the same objects. */
+function take(a,b){const both=(o,n)=>o&&n&&typeof o==='object'&&typeof n==='object'&&Array.isArray(o)===Array.isArray(n)?take(o,n):n;
+  if(Array.isArray(a)){const had=new Map(a.filter(x=>x?.id).map(x=>[x.id,x]));a.splice(0,a.length,...b.map((n,i)=>both(n?.id?had.get(n.id):a[i]?.id?0:a[i],n)));return a}
+  for(const k of Object.keys(a))if(!(k in b))delete a[k];for(const k of Object.keys(b))a[k]=both(a[k],b[k]);return a}
+const Store={map:new Map(),seen:new Map(),bad:new Set(),db:null,last:null,
+  tx(){return this.db.transaction('files','readwrite')},
   async open(){
     try{this.db=await new Promise((y,n)=>{const r=indexedDB.open('updraft-office',1);r.onupgradeneeded=()=>r.result.createObjectStore('files',{keyPath:'id'});r.onsuccess=()=>y(r.result);r.onerror=r.onblocked=()=>n(r.error)});
-      const all=await new Promise((y,n)=>{const r=this.db.transaction('files').objectStore('files').getAll();r.onsuccess=()=>y(r.result);r.onerror=()=>n(r.error)});
-      all.forEach(f=>this.map.set(f.id,f));this.ok=true}catch{this.ok=false}},
-  write(f){if(this.db)try{this.db.transaction('files','readwrite').objectStore('files').put(f)}catch{this.ok=false}},
-  put(f){this.map.set(f.id,f);this.write(f);return f},
-  del(id){this.map.delete(id);if(this.db)try{this.db.transaction('files','readwrite').objectStore('files').delete(id)}catch{}},
+      this.db.onclose=()=>{this.db=null;mood()};
+      for(const r of [IDBKeyRange.upperBound('old-'),IDBKeyRange.lowerBound('old.')])for(const f of await answer(this.db.transaction('files').objectStore('files').getAll(r))){this.map.set(f.id,f);this.seen.set(f.id,f.rev||'')}
+      for(const f of this.map.values())if(f.old){const t=this.tx(),s=t.objectStore('files');for(const v of f.old)s.put({id:`old-${f.id}-${v.at}-0`,kind:'old',at:v.at,data:v.data});delete f.old;s.put(f)}  // until 0.9.0 they were inside the file
+    }catch{this.db=null}},
+  /* Hands everything over at once, so it also works while the window closes. What was there before is kept as an earlier copy: the first time after opening,
+     every ten minutes, and when more than half of it goes away. The first copy and the newest eleven stay. */
+  write(f,bare){if(!this.db)return Promise.resolve(false);const id=f.id,L=!bare&&this.last?.id===id?this.last:null,was=L&&{...L},v=uid();
+    let t;try{t=this.tx();const s=t.objectStore('files');
+      if(L){const now=pack(JSON.stringify(f.data));if(now!==L.data){
+        if(!L.kept||Date.now()-L.kept>6e5||now.length<L.data.length/2){const d=unpack(L.data);L.kept=Date.now();s.put({id:`old-${id}-${L.at}-${d.length}`,kind:'old',at:L.at,data:JSON.parse(d)})}
+        L.data=now}L.at=f.at}
+      if(bare)s.delete(olds(id));f.rev=v;s.put(f);t.commit?.()}catch{try{t?.abort()}catch{}if(L)Object.assign(L,was);return Promise.resolve(false)}
+    const before=this.seen.get(id)||'';this.seen.set(id,v);setRev(id,v);
+    return new Promise(y=>{t.oncomplete=()=>{y(true);if(L&&L.kept!==was.kept)this.thin(id)};t.onabort=()=>{if(L)Object.assign(L,was);if(rev(id)===v){this.seen.set(id,before);setRev(id,before)}y(false)}})},
+  thin(id){const s=this.tx().objectStore('files');s.getAllKeys(olds(id)).onsuccess=e=>{const k=e.target.result;let n=k.reduce((n,x)=>n+ +x.split('-').at(-1),0);while(k.length>2&&(k.length>12||n>8e7)){const [x]=k.splice(1,1);n-=x.split('-').at(-1);s.delete(x)}}},
+  put(f){this.map.set(f.id,f);keepSafe(f);return f},
+  del(id){this.map.delete(id);this.seen.delete(id);this.bad.delete(id);setRev(id,'');if(this.db)try{const s=this.tx().objectStore('files');s.delete(id);s.delete(olds(id))}catch{}},
   get(id){return this.map.get(id)},
   files(){return [...this.map.values()].filter(f=>f.kind!=='app')},
+  olds(id){return this.db?answer(this.db.transaction('files').objectStore('files').getAll(olds(id))):Promise.resolve([])},
+  /* Somebody saved this one in another window. With changes on both sides nothing is fetched: saving then makes a second file. */
+  async pull(id){const v=rev(id);if(!this.db||v===(this.seen.get(id)||''))return;
+    if(!v){if(shown.split('-').slice(1).join('-')!==id){this.map.delete(id);this.seen.delete(id);redraw(id)}return}
+    let r;for(let i=0;i<40;i++){r=await answer(this.db.transaction('files').objectStore('files').get(id)).catch(()=>0);if(r?.rev===v||rev(id)!==v)break;await new Promise(y=>setTimeout(y,50))}
+    if(rev(id)!==v)return this.pull(id);if(!r)return;if(r.rev!==v)setRev(id,r.rev||'');  // that save did not work out
+    settle?.();const f=this.map.get(id);if(f&&waiting.has(id)&&f.kind!=='app')return;
+    this.seen.set(id,r.rev||'');if(f)take(f,r);else this.map.set(id,r);redraw(id)},
+  sync(){try{for(const k of Object.keys(localStorage))if(k.startsWith(REV))this.pull(k.slice(REV.length))}catch{}},
   /* One record that belongs to an app, such as the mailbox. */
   app(id,start){let r=this.map.get('app-'+id);if(!r)r=this.put({id:'app-'+id,kind:'app',data:start()});return r}};
+addEventListener('storage',e=>{if(e.key?.startsWith(REV))Store.pull(e.key.slice(REV.length))});
 const EXT={write:'docx',tables:'xlsx',present:'pptx',diagrams:'svg',forms:'csv',notebook:'html',file:''};
 const newFile=(kind,name,data,more={})=>Store.put({id:uid(),kind,name,data,folder:'',star:0,trash:0,made:Date.now(),at:Date.now(),...more});
-const waiting=new Map();
-function touch(f){f.at=Date.now();$$('.saved').forEach(s=>s.textContent='Saving…');
-  let w=waiting.get(f.id);if(!w){w=later(()=>{waiting.delete(f.id);keepVersion(f);Store.write(f);if(!waiting.size)$$('.saved').forEach(s=>s.textContent=Store.ok?'Saved in this browser':'Not saved: storage is off')},500);waiting.set(f.id,w)}w()}
-const flush=()=>[...waiting.values()].forEach(w=>w.now());
-addEventListener('pagehide',flush);document.addEventListener('visibilitychange',()=>document.hidden&&flush());
-/* An earlier copy is kept every ten minutes of editing, up to twelve. */
-function keepVersion(f,force){if(f.kind==='app')return;f.old??=[];const last=f.old.at(-1);if(force||!last||Date.now()-last.at>6e5){f.old.push({at:Date.now(),data:copy(f.data)});if(f.old.length>12)f.old.shift()}}
+const waiting=new Map();let saving=0,told=false,settle=null;  // settle: an app puts words that are still being typed into its file
+const savedText=()=>!Store.db?'Not saved: storage is off':Store.bad.size?'Not saved: no room left':saving||waiting.size?'Saving…':'Saved in this browser';
+const mood=busy=>$$('.saved').forEach(s=>{s.textContent=busy&&Store.db?'Saving…':savedText();s.toggleAttribute('data-bad',!Store.db||Store.bad.size>0)});
+async function keepSafe(f){saving++;let ok=await Store.write(f);
+  if(!ok&&Store.db&&(ok=await Store.write(f,true))&&(await Store.olds(f.id)).length===0)toast('There was little room left, so the earlier versions of this file were removed.');
+  saving--;Store.bad[ok?'delete':'add'](f.id);if(!Store.bad.size)told=false;else if(!told&&Store.db){told=true;toast('This browser has no room left. Your last changes are not saved. Save the file to your computer: File, Save as.',0,0,12000)}mood()}
+function touch(f){f.at=Date.now();
+  let w=waiting.get(f.id);if(!w){w=later(()=>{waiting.delete(f.id);if(!apart(f))keepSafe(f)},f.kind==='app'?0:500,1000);waiting.set(f.id,w)}w();mood()}
+/* The same file was changed in another window too. Both stay: what was written here becomes a file of its own. */
+function apart(f){if(f.kind==='app'||!Store.seen.has(f.id)||rev(f.id)===Store.seen.get(f.id)||!rev(f.id))return false;
+  const n=newFile(f.kind,f.name+' (second copy)',copy(f.data),{folder:f.folder}),here=shown===f.kind+'-'+f.id;Store.pull(f.id);if(here)go(f.kind+'-'+n.id);toast(`${f.name} was changed in another window at the same time. What you wrote here is now a second copy.`,0,0,9000);return true}
+const flush=closing=>{try{settle?.(closing)}catch(e){console.error(e)}[...waiting.values()].forEach(w=>w.now())};
+addEventListener('pagehide',()=>flush(true));document.addEventListener('visibilitychange',()=>document.hidden?flush():Store.sync());addEventListener('pageshow',e=>e.persisted&&Store.sync());
+addEventListener('beforeunload',e=>{flush(true);if(Store.bad.size)e.preventDefault()});setInterval(()=>Store.bad.forEach(id=>Store.get(id)&&!waiting.has(id)&&keepSafe(Store.get(id))),15e3);
+/* Shows what came from another window, but not under somebody's hands. */
+let redrawing=0;
+function redraw(id){const [app,file]=shown.split('-');if(id===(file||'app-'+app)||!file)redrawing||=setTimeout(function look(){
+  if($('dialog')||!file&&$$('#app :is(input:not([type=checkbox],[type=radio]),textarea,[contenteditable=true])').some(e=>(e.value??e.textContent).trim())){redrawing=setTimeout(look,1500);return}
+  redrawing=0;const all=$$('#app *'),i=all.findIndex(e=>e.scrollTop>0),y=i<0?0:all[i].scrollTop;route(true);const e=i<0?null:$$('#app *')[i];if(e)e.scrollTop=y},60)}
 async function saveAs(name,blob){
   if(window.claude?.use){const d=await claude.use('downloads');if(!d)return toast('This view cannot save files to your computer.');
     try{await d.save({filename:name,data:blob});toast(`${name} is ready`)}catch{toast('The file was not saved.')}return}
@@ -69,8 +116,8 @@ async function saveAs(name,blob){
 const safeName=s=>(s||'Untitled').replace(/[\\/:*?"<>|\n]+/g,' ').trim().slice(0,90)||'Untitled';
 
 /* ---------- small windows ---------- */
-function toast(text,act,run){const t=make(`<div class="toast"><span>${esc(text)}</span>${act?`<button>${esc(act)}</button>`:''}</div>`);$('#toasts').append(t);
-  const end=()=>t.remove(),k=setTimeout(end,act?7000:3200);$('button',t)?.addEventListener('click',()=>{clearTimeout(k);end();run()})}
+function toast(text,act,run,ms){const t=make(`<div class="toast"><span>${esc(text)}</span>${act?`<button>${esc(act)}</button>`:''}</div>`);$('#toasts').append(t);
+  const end=()=>t.remove(),k=setTimeout(end,ms||(act?7000:3200));$('button',t)?.addEventListener('click',()=>{clearTimeout(k);end();run()})}
 let popOff=null;
 function closePop(){if(popOff){const f=popOff;popOff=null;f()}}
 /* Puts a small panel next to a button, or at a point. */
@@ -143,7 +190,7 @@ const css2hex=c=>{if(!c||c==='transparent')return'';if(c[0]==='#')return c.lengt
 function frame(host,{app,file,tabs,right=[],menu:extra=[],onName,saveKinds=[]}){
   const names=Object.keys(tabs||{});let tab=names[0];
   host.className='doc '+app;host.style.setProperty('--c',INFO[app].c);
-  host.innerHTML=`<header class="top"><button class="appbtn" aria-label="All apps">${ic(app)}</button><div class="name"><input id="fname" aria-label="File name" value="${esc(file.name)}" spellcheck="false"><small class="saved">${Store.ok?'Saved in this browser':'Not saved: storage is off'}</small></div>
+  host.innerHTML=`<header class="top"><button class="appbtn" aria-label="All apps">${ic(app)}</button><div class="name"><input id="fname" aria-label="File name" value="${esc(file.name)}" spellcheck="false"><small class="saved">${savedText()}</small></div>
     ${names.length>1?`<nav class="tabs" aria-label="Tools">${names.map(n=>`<button aria-pressed="${n===tab}">${n}</button>`).join('')}</nav>`:'<span class="tabs"></span>'}<div class="right"></div></header>${names.length?'<div class="tools" role="toolbar" aria-label="Tools"></div>':''}<div class="work"></div><footer class="status"></footer>`;
   const F={host,work:$('.work',host),status:$('.status',host),tools:$('.tools',host),file,buttons:[],
     draw(){if(!F.tools)return;F.buttons=[];F.tools.replaceChildren(...tabs[tab].filter(Boolean).map(x=>{if(x==='|')return make('<i class="cut"></i>');const b=tool(x);F.buttons.push([b,x]);return b}));if(F.ready)F.refresh()},
@@ -162,24 +209,26 @@ function tool(x){if(x.html){const n=make(x.html);x.wire?.(n);return n}
 const letter=(c,s)=>`<b class="lt" style="${s}">${c}</b>`;
 const pickList=(id,label,opts,now,run,w)=>({html:`<select class="pick" id="${id}" aria-label="${label}" title="${label}" style="width:${w}px">${opts.map(o=>{const[v,t]=Array.isArray(o)?o:[o,o];return `<option value="${esc(v)}">${esc(t)}</option>`}).join('')}</select>`,wire:n=>{n.onchange=()=>run(n.value)},show:n=>{const v=String(now()??'');if(v&&![...n.options].some(o=>o.value===v))n.add(new Option(v,v));n.value=v}});
 function appMenu(at){menu(at,[{t:'Home',pic:`<span class="mini">${MARK}</span>`,run:()=>go('home')},'-',...ORDER.map(a=>({t:INFO[a].name,pic:`<span class="mini">${ic(a)}</span>`,run:()=>go(a)}))])}
-async function versions(file,app){const now=copy(file.data);let pick=null;const list=[...(file.old||[])].reverse();
-  const box=make(`<div class="vers">${list.map((v,i)=>`<button type="button" data-i="${i}"><b>${esc(say(v.at,{month:'long',day:'numeric'}))}, ${esc(clock(v.at))}</b><span class="soft">${esc(INFO[app].name==='Write'?plain(v.data.html).split(/\s+/).length+' words':v.data.slides?v.data.slides.length+' slides':v.data.sheets?v.data.sheets.reduce((n,s)=>n+Object.keys(s.cells).length,0)+' filled cells':'')}</span></button>`).join('')||'<p class="soft">Nothing yet. An earlier copy is kept every ten minutes while you edit.</p>'}</div>`);
+async function versions(file,app){flush();let pick=null;const list=(await Store.olds(file.id).catch(()=>[])).reverse();
+  const box=make(`<div class="vers">${list.map((v,i)=>`<button type="button" data-i="${i}"><b>${esc(say(v.at,{month:'long',day:'numeric'}))}, ${esc(clock(v.at))}</b><span class="soft">${esc(INFO[app].name==='Write'?plain(v.data.html).split(/\s+/).length+' words':v.data.slides?v.data.slides.length+' slides':v.data.sheets?v.data.sheets.reduce((n,s)=>n+Object.keys(s.cells).length,0)+' filled cells':'')}</span></button>`).join('')||'<p class="soft">Nothing yet. When you start to change a file, a copy of how it was is kept, and another one every ten minutes while you work.</p>'}</div>`);
   $$('button',box).forEach(b=>b.onclick=()=>{pick=list[b.dataset.i];$$('button',box).forEach(x=>x.setAttribute('aria-pressed',x===b))});
   const r=await ask({title:'Earlier versions',text:'Choose one to bring back. What you have now is kept as a version too.',body:box,ok:'Bring it back'});
-  if(r&&pick){file.old.push({at:Date.now(),data:now});file.data=copy(pick.data);touch(file);route(true);toast('Brought back')}}
+  if(r&&pick){flush();if(Store.last?.id===file.id)Store.last.kept=0;file.data=copy(pick.data);touch(file);route(true);toast('Brought back')}}
 async function openPicker(app){const fs=Store.files().filter(f=>f.kind===app&&!f.trash).sort((a,b)=>b.at-a.at);
   const box=make(`<div class="vers">${fs.map(f=>`<button type="button" data-id="${f.id}"><b>${esc(f.name)}</b><span class="soft">${esc(when(f.at))}</span></button>`).join('')}</div>`);
   ask({title:`Open a ${INFO[app].one}`,body:box,ok:'Open one from this computer',ready:d=>{$$('button[data-id]',d).forEach(b=>b.onclick=()=>{d.close();go(app+'-'+b.dataset.id)})}}).then(r=>{if(r)importFiles()})}
 /* Undo for apps that keep their work as data. */
-function History(get,set,max=80){let past=[],next=[],last=JSON.stringify(get());return{mark(){const n=JSON.stringify(get());if(n===last)return false;past.push(last);if(past.length>max)past.shift();next=[];last=n;return true},undo(){this.mark();if(!past.length)return;next.push(last);last=past.pop();set(JSON.parse(last))},redo(){if(!next.length)return;past.push(last);last=next.pop();set(JSON.parse(last))},get can(){return past.length>0},get canRedo(){return next.length>0},reset(){past=[];next=[];last=JSON.stringify(get())}}}
+const trim=(l,max,size=x=>x.length)=>{let n=l.reduce((n,x)=>n+size(x),0);while(l.length>max||l.length>1&&n>3e7)n-=size(l.shift())};
+function History(get,set,max=80){const now=()=>pack(JSON.stringify(get())),back=t=>set(JSON.parse(unpack(t)));let past=[],next=[],last=now();return{mark(){const n=now();if(n===last)return false;past.push(last);trim(past,max);next=[];last=n;return true},undo(){this.mark();if(!past.length)return;next.push(last);last=past.pop();back(last)},redo(){if(!next.length)return;past.push(last);last=next.pop();back(last)},get can(){return past.length>0},get canRedo(){return next.length>0},reset(){past=[];next=[];last=now()}}}
 /* Follows the pointer until it is let go. */
 function drag(e,move,up){const id=e.pointerId,x0=e.clientX,y0=e.clientY;let went=false;const m=v=>{if(v.pointerId!==id)return;const dx=v.clientX-x0,dy=v.clientY-y0;if(!went&&Math.hypot(dx,dy)<3)return;if(!went){went=true;document.body.classList.add('dragging');getSelection()?.removeAllRanges()}move(dx,dy,v)},u=v=>{if(v.pointerId!==id)return;removeEventListener('pointermove',m);removeEventListener('pointerup',u);removeEventListener('pointercancel',u);document.body.classList.remove('dragging');up?.(went,v)};addEventListener('pointermove',m);addEventListener('pointerup',u);addEventListener('pointercancel',u)}
 
 /* ---------- moving between apps ---------- */
 let leaving=null,shown='';
 const go=h=>{if(location.hash.slice(1)===h)route(true);else location.hash=h};
-function route(force){const h=location.hash.slice(1)||'home';if(h===shown&&!force)return;shown=h;closePop();try{leaving?.()}catch(e){console.error(e)}leaving=null;flush();
+function route(force){const h=location.hash.slice(1)||'home';if(h===shown&&!force)return;shown=h;closePop();try{leaving?.()}catch(e){console.error(e)}leaving=null;flush();settle=null;pics=[];picAt=new Map;Store.last=null;
   let [app,id]=h.split('-');if(app!=='home'&&!APPS[app])app='home';document.documentElement.style.setProperty('--c',INFO[app].c);const host=$('#app');host.className='';host.removeAttribute('style');host.replaceChildren();document.title=(app==='home'?'':INFO[app].name+' · ')+'Upario Office';
   $$('#rail [data-app]').forEach(b=>b.toggleAttribute('data-on',b.dataset.app===app));
   let file=id&&Store.get(id);if(!file&&APPS[app].files){file=Store.files().filter(f=>f.kind===app&&!f.trash).sort((a,b)=>b.at-a.at)[0]||newFile(app,'Untitled '+INFO[app].one,APPS[app].blank());shown=app+'-'+file.id;history.replaceState(null,'','#'+shown)}
+  if(file)Store.last={id:file.id,at:file.at,kept:0,data:pack(JSON.stringify(file.data))};
   leaving=APPS[app].open(host,file)||null}
