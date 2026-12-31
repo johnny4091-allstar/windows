@@ -28,7 +28,7 @@ def put(path, data="x", when=1600000000):
 
 def mover(*a, give=None, home=H, tool=TOOL):
     home.mkdir(exist_ok=True)
-    r = subprocess.run([sys.executable, "-I", str(tool), *a], input=json.dumps(give) if give else None, capture_output=True, text=True, timeout=200, env={"HOME": str(home), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"})
+    r = subprocess.run([sys.executable, "-I", str(tool), *a], input=json.dumps(give) if give else None, capture_output=True, text=True, timeout=320, env={"HOME": str(home), "PATH": os.environ["PATH"], "LANG": "C.UTF-8"})
     if r.stderr.strip() and "bookmarks:" not in r.stderr:
         print(r.stderr)
     return [json.loads(l) for l in r.stdout.splitlines()]

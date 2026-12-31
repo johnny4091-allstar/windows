@@ -388,7 +388,7 @@ class Fox:
     def __init__(self):
         alone()
         self.p = subprocess.Popen(["firefox-esr", "--headless", "--marionette", "--remote-allow-system-access", "about:blank"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        self.n, until = 0, time.monotonic() + 60
+        self.n, until = 0, time.monotonic() + 240  # the first start on an old computer with a busy disk takes its time
         while True:
             try:
                 self.s = socket.create_connection(("127.0.0.1", 2828), 2)
