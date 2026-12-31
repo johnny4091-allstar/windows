@@ -5,6 +5,7 @@ import {createHash,createHmac,randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {existsSync,mkdirSync,mkdtempSync,readdirSync,readFileSync,rmSync,statSync,symlinkSync,writeFileSync,copyFileSync,readFileSync as read} from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -122,6 +123,13 @@ const one=await photo(['#ffb057','#2f7dff']),two=await photo(['#c9b6ff','#5a4fcf
  py=`import sys,json;sys.argv=['x'];from importlib.machinery import SourceFileLoader as L;m=L('share',${JSON.stringify(join(SHELL,'share'))}).load_module();m.run=lambda *c,**k:json.dumps([{'dev':'wlan0'}] if 'route' in c else json.loads(sys.stdin.read()));print(json.dumps(m.addresses()))`;
  const e={...process.env,UPDRAFT_LIB:SHELL,PYTHONDONTWRITEBYTECODE:'1'};delete e.UPDRAFT_SHARE_AT;
  const got=spawnSync('python3',['-W','ignore','-c',py],{input:JSON.stringify(net),env:e,encoding:'utf8'});ok(JSON.parse(got.stdout||'[]').filter(x=>!x.includes(':')).join()==='10.42.0.1,192.168.7.20','its own addresses: '+got.stdout+got.stderr.slice(-300))}
+/* a phone from before comes once more: with its old key it is the same one, and somebody who only knows its number is a new one */
+{const again=async(old,key,name)=>{const c=await code(),salt=randomBytes(12).toString('hex'),m=mac(c,'hello\n'+salt),b={salt,mac:m,kind:'android',old,...(key?{again:mac(key,'again\n'+m)}:{})},say=()=>ask('POST','/api/hello',{head:J,body:JSON.stringify(b)}).then(r=>JSON.parse(r.body));await say();await pc.do('let',true,name);const i=await say();return new Hand(i.id,createHmac('sha256',c).update('phone\n'+salt).digest())};
+ const d=await Hand.in('Dana');await pc.do('change',d.id,'always',true);const always=i=>pc.s.phones.find(p=>p.id===i)?.always,x=await again(d.id,null,'Guest'),y=await again(d.id,randomBytes(32),'Guest 2');await pc.do('state');
+ ok(x.id!==d.id&&y.id!==d.id&&always(d.id)===true&&always(x.id)===false&&pc.s.phones.find(p=>p.id===d.id).name==='Dana','a guest does not become the phone that is always let in');await d.open();ok((await d.wait()).code===200,'and that phone still works');
+ const z=await again(d.id,d.key,'Dana');await pc.do('state');ok(z.id===d.id&&always(z.id)===true,'the same phone once more keeps its place');for(const p of [x,y,z])await pc.do('drop',p.id)}
+/* somebody who asks and asks and never reads the answers */
+{const d=await Hand.in('Slow');await d.open();const s=net.connect(PORT,'127.0.0.1');s.on('error',()=>{});s.pause();const one=`GET /api/wait HTTP/1.1\r\nHost: 127.0.0.1:${PORT}\r\n\r\n`;for(let i=0;i<60000;i+=2000)s.write(one.repeat(2000));await nap(1500);const t=Date.now();await pc.do('state');const w=await d.wait();ok(w.code===200&&Date.now()-t<3000,'keeps nobody waiting: '+(Date.now()-t)+' ms');s.destroy();await pc.do('drop',d.id)}
 {await pc.do('switch','on',false);await nap(1500);ok(await ask('GET','/').then(()=>false,()=>true),'switched off, nobody answers');const s=await pc.do('switch','on',true);ok(s.on,'and on again');ok((await ask('GET','/')).code===200,'answers again')}
 /* the page on the computer follows the firewall: whoever says "At home" there has nothing more to do here */
 {const p=await b.newPage(),errs=[];p.on('pageerror',e=>errs.push(e.message));await p.goto('file://'+join(SHELL,'../../preview/index.html'));await p.waitForFunction(()=>typeof SHARE==='object'&&typeof GUARD==='object');

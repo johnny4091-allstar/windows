@@ -8,7 +8,7 @@
 
 The rules live inside Linux in a table of their own and keep working if this program stops: then nothing new comes in, and apps
 are no longer told apart. The desktop talks to it over /run/updraft/guard.sock, one line of JSON at a time."""
-import collections, concurrent.futures, glob, grp, ipaddress, json, os, pwd, re, selectors, shutil, signal, socket, struct, subprocess, sys, time
+import collections, concurrent.futures, glob, grp, ipaddress, json, os, pwd, re, selectors, shutil, signal, socket, stat, struct, subprocess, sys, time, traceback
 
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB") or os.path.dirname(os.path.realpath(__file__)))
 import netfilter
@@ -26,7 +26,10 @@ HOME4 = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }"
 HOME6 = "{ fe80::/10, fc00::/7 }"
 SHARING = "{ 53317, 53318 }"  # /usr/lib/updraft/share: the page for phones, and Android's Share menu
 NEAR = [ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "224.0.0.0/4", "255.255.255.255/32", "fe80::/10", "fc00::/7", "ff00::/8")]
-TUNNELS = ("upvpn*", "wg*", "tun*", "tap*", "ppp*", "nm-xfrm*")
+# What the way through each kind of VPN is called. A line over DSL or a mobile modem can be called ppp0 as well, so only a VPN that needs that name gets it.
+TUNNELS = {"WireGuard": ("upvpn*", "wg*"), "OpenVPN": ("tun*", "tap*"), "Work VPN (IKEv2)": ("nm-xfrm*",), "VPN": ("tun*", "tap*", "ppp*", "nm-xfrm*", "vpn*")}
+INSIDE = ("virbr*", "docker*", "podman*", "lxc*", "waydroid*", "br-*")  # where virtual computers and containers of this computer live
+LINES = 200, 40  # programs that may talk to the firewall at once: all, and of one person
 WHAT = {21: "File server", 22: "Sign in from afar", 23: "Sign in from afar", 25: "Mail", 53: "Address book", 80: "Web page", 110: "Mail", 135: "Windows services", 137: "Shared folders", 138: "Shared folders", 139: "Shared folders", 143: "Mail", 443: "Web page",
         445: "Shared folders", 554: "Camera", 631: "Printer", 1433: "Database", 1900: "Find devices", 3306: "Database", 3389: "Remote desktop", 5060: "Phone calls", 5353: "Find devices", 5432: "Database", 5555: "Android phone", 5900: "Remote desktop", 6379: "Database", 8080: "Web page", 8443: "Web page", 9200: "Database", 27017: "Database"}
 FRESH = {"on": True, "ask": True, "cut": False, "kill": True, "strangers": True, "vboot": False, "print": True, "share": False, "places": None, "doors": [], "apps": {}, "vpn": "", "wanted": "", "day": "", "used": {}, "stopped": 0, "log": [], "boot": "", "next": 1, "numbers": {}}
@@ -40,12 +43,33 @@ def out(*cmd, stdin=None, timeout=20):
         return 1, "", str(e)
 
 
-def read(path):
+def read(path, most=-1):
     try:
         with open(path, "rb") as f:
-            return f.read().decode("utf-8", "replace")
+            return f.read(most).decode("utf-8", "replace")
     except OSError:
         return ""
+
+
+def read_theirs(path):
+    """A file somebody else made. It can be a pipe that never ends, so only a plain one is read, and only the start."""
+    try:
+        f = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW | os.O_CLOEXEC)
+    except OSError:
+        return ""
+    try:
+        return os.read(f, 1 << 16).decode("utf-8", "replace") if stat.S_ISREG(os.fstat(f).st_mode) else ""
+    except OSError:
+        return ""
+    finally:
+        os.close(f)
+
+
+def same_file(a, b):
+    try:
+        return os.path.samestat(os.stat(a), os.stat(b))
+    except OSError:
+        return False
 
 
 def tell_systemd(text):
@@ -142,12 +166,15 @@ class Programs:
             exe = os.readlink(f"/proc/{pid}/exe").removesuffix(" (deleted)")
         except OSError:
             return None
-        flat = re.search(r"^name=([\w.-]+)", read(f"/proc/{pid}/root/.flatpak-info"), re.M) if os.path.realpath(f"/proc/{pid}/root") != "/" else None
-        words, base, menu = read(f"/proc/{pid}/cmdline").split("\0"), os.path.basename(exe), self.names()
+        # A Flatpak and other sandboxes have a disk of their own, where /usr/bin/x is not the program of that name here.
+        boxed = not any(same_file(f"/proc/{pid}/root/", r) for r in ("/", "/proc/1/root/"))
+        flat = boxed and re.search(r"^name=([\w.-]+)", read_theirs(f"/proc/{pid}/root/.flatpak-info"), re.M)
+        words, base, menu = read(f"/proc/{pid}/cmdline", 1 << 16).split("\0"), os.path.basename(exe), self.names()
         if flat:
             name, entry = menu.get("flat:" + flat[1], (flat[1].split(".")[-1], flat[1] + ".desktop"))
             return {"id": "flat:" + flat[1], "name": name, "icon": entry, "own": False}
-        if deep < 4 and (exe.startswith("/usr/libexec/") or base in ("WebKitNetworkProcess", "bwrap", "xdg-dbus-proxy")):
+        strange = boxed and not same_file(f"/proc/{pid}/exe", exe)
+        if not strange and deep < 4 and (exe.startswith("/usr/libexec/") or base in ("WebKitNetworkProcess", "bwrap", "xdg-dbus-proxy")):
             up = re.search(r"^PPid:\s+(\d+)", read(f"/proc/{pid}/status"), re.M)
             above = up and int(up[1]) > 1 and self.app(up[1], deep + 1)
             if above and above["id"] not in ("/usr/lib/systemd/systemd",):
@@ -155,7 +182,9 @@ class Programs:
         path = exe
         if base.startswith("wine") and (win := next((w for w in words[:3] if re.match(r"[A-Za-z]:\\.+\.exe$", w, re.I)), None)):
             return {"id": "win:" + win.lower(), "name": re.sub(r"\.exe$", "", win.split("\\")[-1], flags=re.I), "icon": "", "own": False}
-        if exe.startswith("/tmp/.mount_") and (image := re.search(r"(?:^|\0)APPIMAGE=([^\0]+)", read(f"/proc/{pid}/environ"))):
+        if strange:
+            return {"id": "box:" + exe, "name": base, "icon": "", "own": False}
+        if exe.startswith("/tmp/.mount_") and (image := re.search(r"(?:^|\0)APPIMAGE=([^\0]+)", read(f"/proc/{pid}/environ", 1 << 20))):
             path = image[1]
         elif re.fullmatch(r"(python|perl|ruby|node|nodejs|bash|dash|sh|php|java|lua)[\d.]*", base):
             here = os.path.realpath(f"/proc/{pid}/cwd")
@@ -178,7 +207,8 @@ class Programs:
 
     def of(self, k, uid):
         i = self.inode(k, uid)
-        pid = i and self.owner(i, uid)
+        # A program that hides its memory seems to belong to the administrator, so look at all of them when it is not among the person's own.
+        pid = i and (self.owner(i, uid) or self.owner(i, None))
         return pid and self.app(pid)
 
     def listener(self, proto, port):
@@ -218,7 +248,7 @@ def vpn_of(path):
         # busctl writes the values inside a list with their type beside them.
         p = [{k: v.get("data", v) if isinstance(v, dict) else v for k, v in x.items()} for x in peers]
         hosts = [x["endpoint"] for x in p if x.get("endpoint")]
-        full = full and any("0.0.0.0/0" in x.get("allowed-ips", []) or "0.0.0.0/1" in x.get("allowed-ips", []) for x in p)
+        full = full and netfilter.most(a for x in p for a in x.get("allowed-ips", []))
         kind = "wireguard"
     else:
         kind = str(val("vpn", "service-type", "")).split(".")[-1]
@@ -237,11 +267,42 @@ def addresses(hosts):
     return sorted(found)
 
 
+def router(dev):
+    """The number in the chip of the router behind a cable. A cable has no name, so this tells one building from another."""
+    ip = lambda *a: json.loads(out("ip", "-j", *a)[1].strip() or "[]")
+    for i in range(12):
+        try:
+            by = [r["gateway"] for r in ip("route", "show", "default", "dev", dev) + ip("-6", "route", "show", "default", "dev", dev) if r.get("gateway")]
+            near = {n["dst"]: n["lladdr"] for n in ip("neigh", "show", "dev", dev) if n.get("lladdr")}
+        except (ValueError, KeyError):
+            by, near = [], {}
+        if found := next((near[g] for g in by if g in near), None):
+            return found.lower()
+        if not by and i > 3:  # a cable that leads to another computer only
+            break
+        for g in by:  # nobody talked to it yet
+            try:
+                with socket.socket(socket.AF_INET6 if ":" in g else socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.setblocking(False)
+                    s.connect((g, 9, 0, socket.if_nametoindex(dev)) if ":" in g else (g, 9))
+                    s.send(b"")
+            except OSError:
+                pass
+        time.sleep(.25)
+    return ""
+
+
 def look():
-    """Everything about the networks at once. It runs beside the main loop, because NetworkManager can take its time."""
+    """Everything about the networks at once. It runs beside the main loop, because NetworkManager can take its time.
+    Without an answer this fails, and what was known before stays: no answer does not mean that there is no VPN."""
+    def nmcli(*a):
+        code, text, err = out("nmcli", *a)
+        if code:
+            raise OSError(err or "NetworkManager does not answer")
+        return text
     split = lambda l: [re.sub(r"\\(.)", r"\1", x) for x in re.split(r"(?<!\\):", l)]
     nets, on, own = [], [], []
-    for l in out("nmcli", "-t", "-f", "UUID,TYPE,DEVICE,STATE,NAME", "connection", "show", "--active")[1].splitlines():
+    for l in nmcli("-t", "-f", "UUID,TYPE,DEVICE,STATE,NAME", "connection", "show", "--active").splitlines():
         uuid, kind, dev, state, name = (split(l) + [""] * 5)[:5]
         if kind in ("vpn", "wireguard"):
             on += [uuid] if state == "activated" else []
@@ -251,12 +312,13 @@ def look():
                 own.append(dev)  # the Wi-Fi this computer made for sharing with a phone
                 continue
             safe = not wifi or bool(out("nmcli", "-g", "802-11-wireless-security.key-mgmt", "connection", "show", uuid)[1].strip())
-            nets.append({"uuid": uuid, "name": name, "dev": dev, "wifi": wifi, "safe": safe})
-    saved = [split(l) for l in out("nmcli", "-t", "-f", "UUID,TYPE,DBUS-PATH,NAME", "connection", "show")[1].splitlines()]
+            nets.append({"uuid": uuid, "key": f"{uuid}@{router(dev)}" if kind == "802-3-ethernet" else uuid, "name": name, "dev": dev, "wifi": wifi, "safe": safe})
+    saved = [split(l) for l in nmcli("-t", "-f", "UUID,TYPE,DBUS-PATH,NAME", "connection", "show").splitlines()]
     vpns = [v for l in saved if len(l) > 2 and l[1] in ("vpn", "wireguard") and (v := vpn_of(l[2]))]
+    there = [l[0] for l in saved]
     # Some VPNs do not say where to look up names. Then the network here has to answer that, or nothing would be found.
     nodns = [u for u in on if not out("nmcli", "-g", "IP4.DNS,IP6.DNS", "connection", "show", "--active", "uuid", u)[1].strip()]
-    return {"nets": nets, "own": own, "on": on, "nodns": nodns, "vpns": sorted(vpns, key=lambda v: v["name"].lower()), "saved": [l[0] for l in saved if l[1] in ("802-11-wireless", "802-3-ethernet")], "online": out("nmcli", "-t", "networking", "connectivity")[1].strip()}
+    return {"nets": nets, "own": own, "on": on, "nodns": nodns, "vpns": sorted(vpns, key=lambda v: v["name"].lower()), "there": there, "saved": [l[0] for l in saved if l[1] in ("802-11-wireless", "802-3-ethernet")], "online": out("nmcli", "-t", "networking", "connectivity")[1].strip()}
 
 
 # ---------- the firewall ----------
@@ -269,10 +331,11 @@ class Guard:
             self.s.update(boot=boot, next=1, numbers={}, wanted=self.s["vpn"] if self.s["vboot"] else "")
         self.numbers = {int(n): a for n, a in self.s["numbers"].items()}
         self.of = {a: n for n, a in sorted(self.numbers.items())}
-        self.net = {"nets": [], "own": [], "on": [], "nodns": [], "vpns": [], "saved": [], "online": ""}
+        self.net = {"nets": [], "own": [], "on": [], "nodns": [], "vpns": [], "there": [], "saved": [], "online": ""}
+        self.unable, self.waits = "", 60  # the Wi-Fi where the VPN could not start by itself
         self.servers, self.asks, self.waiting, self.clients, self.jobs = {}, collections.OrderedDict(), {}, {}, []
         self.counted, self.knocks, self.told, self.dirty, self.looking, self.again, self.settled = {}, {}, 0, False, False, False, 0
-        self.busy, self.dropped, self.tries, self.tried, self.error, self.vpnerror = "", False, 0, "", "", ""
+        self.busy, self.dropped, self.tries, self.tried, self.error, self.vpnerror, self.missed = "", False, 0, "", "", "", 0
         self.programs, self.pool = Programs(), concurrent.futures.ThreadPoolExecutor(4)
         self.sel, self.results = selectors.DefaultSelector(), collections.deque()
         self.wake_r, self.wake_w = socket.socketpair()
@@ -297,8 +360,8 @@ class Guard:
     def places(self):
         return self.s["places"] or {}
 
-    def is_home(self, uuid):
-        return self.places().get(uuid) == "home"
+    def is_home(self, n):
+        return n["safe"] and self.places().get(n["key"]) == "home"
 
     def vpn(self, uuid):
         return next((v for v in self.net["vpns"] if v["uuid"] == uuid), None)
@@ -310,7 +373,7 @@ class Guard:
 
     def rules(self, first=False):
         s, on = self.s, self.s["on"]
-        home = [n["dev"] for n in self.net["nets"] if self.is_home(n["uuid"])]
+        home = [n["dev"] for n in self.net["nets"] if self.is_home(n)]
         inside = f'iifname {{ {", ".join(json.dumps(d) for d in home)} }} ' if home else ""
         doors = collections.defaultdict(list)
         for d in s["doors"]:
@@ -319,28 +382,33 @@ class Guard:
                     doors[proto].append(str(d["p"]))
         ports = [f"{proto} dport {{ {', '.join(sorted(set(p), key=int))} }}" for proto, p in doors.items()] + (["udp dport 5353"] if s["print"] or s["share"] else []) + ([f"tcp dport {SHARING}"] if s["share"] else []) + ["icmp type echo-request"]
         neighbours = "icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-router-solicit, mld-listener-query, mld-listener-report, mld-listener-done }"
-        gate, gatein = [], []
+        gate, gatein, forward = [], [], []
+        ask = ["udp sport 68 udp dport 67 accept", "udp sport 546 udp dport 547 accept"]
         if s["cut"]:
             # Only what keeps the address from the router, so everything is back the moment this is switched off.
-            gate = [f"meta l4proto ipv6-icmp {neighbours} accept", "udp dport { 67, 547 } accept", "goto refuse"]
-            gatein = [f"meta l4proto ipv6-icmp {neighbours} accept", "udp sport { 67, 547 } accept", "drop"]
+            gate = [f"meta l4proto ipv6-icmp {neighbours} accept", *ask, "goto refuse"]
+            gatein = [f"meta l4proto ipv6-icmp {neighbours} accept", "udp sport 67 udp dport 68 accept", "udp sport 547 udp dport 546 accept", "drop"]
+            forward = ["goto refuse"]
         elif self.held():
             v = self.vpn(s["wanted"])
             there = self.servers.get(s["wanted"], [])
             by = [[a for a in there if ":" not in a], [a for a in there if ":" in a]]
-            gate = [f'oifname "{t}" return' for t in TUNNELS] + ([f"oifname {json.dumps(d)} return" for d in self.net["own"]] if s["share"] else []) + ([f'oifname "{v["iface"]}" return'] if v and v["iface"] else []) + [
-                f"meta l4proto ipv6-icmp {neighbours} return", "udp dport { 67, 547 } return",
+            through = [f'"{t}"' for t in TUNNELS.get(v["kind"] if v else "", ())] + ([json.dumps(v["iface"])] if v and v["iface"] else [])
+            gate = [f"oifname {t} return" for t in through] + ([f"oifname {json.dumps(d)} return" for d in self.net["own"]] if s["share"] else []) + [
+                f"meta l4proto ipv6-icmp {neighbours} return", *(a.replace("accept", "return") for a in ask),
                 *([f"ip daddr {{ {', '.join(by[0])} }} return"] if by[0] else []), *([f"ip6 daddr {{ {', '.join(by[1])} }} return"] if by[1] else []),
                 f"meta mark != 0 meta mark & 0xfc000000 != {YES & 0xfc000000:#x} return",  # WireGuard's own packets
                 "meta skuid 0 th dport { 53, 500, 4500 } return",
                 *([f"ip daddr {HOME4} th dport 53 return", f"ip6 daddr {HOME6} th dport 53 return"] if s["wanted"] in self.net["nodns"] else []),
                 *([f"ip daddr {HOME4} th dport != {{ 53, 853 }} return", f"ip6 daddr {HOME6} th dport != {{ 53, 853 }} return", "ip daddr 224.0.0.251 return"] if home else []),
                 *([f"meta skuid {u} return" for u in self.vpn_users()]), "goto refuse"]
+            # Virtual computers, and a phone on this computer's own Wi-Fi, go the same way or not at all.
+            forward = [f"oifname {t} return" for t in through] + [f'oifname "{i}" return' for i in INSIDE] + [f"oifname {json.dumps(d)} return" for d in self.net["own"]] + ([f"ip daddr {HOME4} th dport != {{ 53, 853 }} return", f"ip6 daddr {HOME6} th dport != {{ 53, 853 }} return"] if home else []) + ["goto refuse"]
         want = "" if TEST else f"meta skuid 1000-59999 queue flags bypass to {NUMBER}"
         t = "table inet upario"
         chains = {
             "refuse": ["meta l4proto tcp reject with tcp reset", "reject with icmpx admin-prohibited"],
-            "gate": gate, "gatein": gatein,
+            "gate": gate, "gatein": gatein, "past": ["type filter hook forward priority filter - 5; policy accept;", *forward],
             # An app that was stopped just now: its next answer is refused, which ends the connection on this side at once.
             "live": ["ct mark @cut tcp flags & rst == rst accept", "ct mark @cut goto refuse", f"ct mark & 0xff000000 == {YES:#x} update @used {{ ct mark }}", "accept"],
             "livein": ["ct mark @cut meta l4proto tcp accept", "ct mark @cut drop", f"ct mark & 0xff000000 == {YES:#x} update @used {{ ct mark }}", "accept"],
@@ -349,7 +417,7 @@ class Guard:
                 "ct state invalid drop",
                 f"meta l4proto ipv6-icmp {neighbours} accept", "icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept", "udp sport 67 udp dport 68 accept", "ip6 saddr fe80::/10 udp dport 546 accept",
                 # Virtual computers and containers on this computer get their address and names from it.
-                *[f'iifname "{i}" th dport {{ 53, 67 }} accept' for i in ("virbr*", "docker*", "podman*", "lxc*", "waydroid*", "br-*")],
+                *[f'iifname "{i}" th dport {{ 53, 67 }} accept' for i in INSIDE],
                 *([inside + "jump doors"] if inside else []),
                 *([f"iifname {json.dumps(d)} {p} accept" for d in self.net["own"] for p in ("udp dport { 53, 67, 5353 }", "tcp dport 53", f"tcp dport {SHARING}", "icmp type echo-request")] if s["share"] else []),
                 "fib daddr type { broadcast, multicast, anycast } drop", "tcp flags & (fin | syn | rst | ack) != syn drop", "udp sport { 53, 123, 443 } drop",
@@ -358,10 +426,10 @@ class Guard:
                 f"ct mark & 0xff000000 == {YES:#x} goto live",
                 f"meta mark & 0xff000000 == {YES:#x} ct mark set meta mark accept", f"meta mark & 0xff000000 == {NO:#x} goto refuse", "meta mark != 0 accept",
                 "meta l4proto { icmp, ipv6-icmp } accept", want] if on else [])}
-        text = [t + " {", " set used { type mark; size 65535; flags dynamic; counter; }", " set cut { type mark; size 65535; flags timeout; }", *[f" chain {c} {{ }}" if c not in ("in", "out") else f" chain {c} {{ {l[0]} }}" for c, l in chains.items()], "}"]
+        text = [t + " {", " set used { type mark; size 65535; flags dynamic; counter; }", " set cut { type mark; size 65535; flags timeout; }", *[f" chain {c} {{ }}" if c not in ("in", "out", "past") else f" chain {c} {{ {l[0]} }}" for c, l in chains.items()], "}"]
         if first:
             text = [t, "delete " + t] + text
-        text += [f"flush chain inet upario {c}" for c in chains] + [f"add rule inet upario {c} {r}" for c, l in chains.items() for r in (l[1:] if c in ("in", "out") else l) if r]
+        text += [f"flush chain inet upario {c}" for c in chains] + [f"add rule inet upario {c} {r}" for c, l in chains.items() for r in (l[1:] if c in ("in", "out", "past") else l) if r]
         code, _, err = out("nft", "-f", "-", stdin="\n".join(text) + "\n")
         self.error = "The firewall could not start on this computer." if code else ""
         if code:
@@ -391,8 +459,8 @@ class Guard:
 
     def packet(self, number, k, uid):
         app = k and self.programs.of(k, uid)
-        if not app:  # it is gone already, or belongs to Linux itself
-            return self.queue.answer(number, netfilter.REPEAT, YES)
+        if not app:  # it is gone already, or uses a kind of connection that no app here needs, so nobody could be asked about it
+            return self.queue.answer(number, netfilter.REPEAT, NO if uid in PEOPLE else YES)
         a, now = self.s["apps"].get(app["id"]), int(time.time())
         if not a or a.get("unasked"):
             ask = self.s["ask"] and not app["own"]
@@ -476,7 +544,7 @@ class Guard:
         if fresh and (not near or len(seen) == 6) and now - self.told > 1800:
             self.told = now
             self.send_all({"ev": "stopped", "from": src, "what": WHAT.get(k["dport"], f"door {k['dport']}"), "many": len(seen) > 5})
-        if fresh and near and not LIVE and any(self.is_home(n["uuid"]) for n in self.net["nets"]) and not any(d["p"] == k["dport"] for d in self.s["doors"]):
+        if fresh and near and not LIVE and any(map(self.is_home, self.net["nets"])) and not any(d["p"] == k["dport"] for d in self.s["doors"]):
             key = f"door:{k['proto']}:{k['dport']}"
             app = key not in self.asks and self.programs.listener(k["proto"], k["dport"])
             if app:
@@ -550,15 +618,19 @@ class Guard:
             self.s["places"] = {} if LIVE else {u: "home" for u in net["saved"]}
             for n in net["nets"]:
                 if not n["safe"]:
-                    self.s["places"][n["uuid"]] = "pub"
-        for key in [k for k in self.asks if k.startswith("net:") and k[4:] not in [n["uuid"] for n in net["nets"]]]:
+                    self.s["places"][n["key"]] = "pub"
+        for n in net["nets"]:
+            # A cable from before routers were told apart keeps its answer, for the router it is on now.
+            if n["key"] != n["uuid"] and not n["key"].endswith("@") and n["uuid"] in self.places():
+                self.s["places"].setdefault(n["key"], self.s["places"].pop(n["uuid"]))
+        for key in [k for k in self.asks if k.startswith("net:") and k[4:] not in [n["key"] for n in net["nets"]]]:
             del self.asks[key]
         for n in net["nets"]:
-            key = "net:" + n["uuid"]
-            if n["uuid"] in self.places() or key in self.asks:
+            key = "net:" + n["key"]
+            if n["key"] in self.places() or key in self.asks:
                 continue
             if not n["safe"]:  # anyone can join it, so there is nothing to ask
-                self.s["places"][n["uuid"]] = "pub"
+                self.s["places"][n["key"]] = "pub"
                 self.send_all({"ev": "open", "name": n["name"]})
             elif not LIVE:
                 self.asks[key] = {"id": key, "kind": "net", "uid": None, "name": n["name"], "wifi": n["wifi"]}
@@ -583,8 +655,15 @@ class Guard:
 
     def watch_vpn(self, on):
         want = self.s["wanted"]
-        if want and not self.vpn(want) and not self.busy:  # it was removed
+        if want and not self.vpn(want) and not self.busy:
+            # Removed, or NetworkManager has only just started and does not know its networks yet. Only when it is still missing a little later, it is gone.
+            now = time.monotonic()
+            self.missed = self.missed or now
+            if want in self.net["there"] or now - self.missed < 4:
+                return self.after(5, self.refresh)
             self.s["wanted"] = want = ""
+            self.changed(rules=True)
+        self.missed = 0
         if want and on == want:
             if self.dropped:
                 self.send_all({"ev": "vpn", "what": "back", "name": self.vpn(want)["name"]})
@@ -598,11 +677,22 @@ class Guard:
             self.dropped = False
             # On Wi-Fi that is not home, once it really leads to the internet: before that, a sign-in page may be in the way.
             n = next((n for n in self.net["nets"] if n["wifi"]), None)
-            if n and self.s["strangers"] and not self.is_home(n["uuid"]) and "net:" + n["uuid"] not in self.asks and self.vpn(self.s["vpn"]) and self.net["online"] == "full" and self.tried != n["uuid"]:
+            if n and self.s["strangers"] and not self.is_home(n) and "net:" + n["key"] not in self.asks and self.vpn(self.s["vpn"]) and self.net["online"] == "full" and self.tried != n["uuid"]:
                 self.tried = n["uuid"]
-                self.vpn_up(self.s["vpn"], lambda r: isinstance(r, No) or self.send_all({"ev": "vpn", "what": "by itself", "name": self.vpn(self.s["vpn"])["name"]}))
+                name = self.vpn(self.s["vpn"])["name"]
+
+                def then(r):
+                    if not isinstance(r, No):
+                        self.unable = ""
+                        return self.send_all({"ev": "vpn", "what": "by itself", "name": name})
+                    if self.unable != n["uuid"]:  # said once for each Wi-Fi, and tried again until it works, less often as time goes on
+                        self.unable, self.waits = n["uuid"], 60
+                        self.send_all({"ev": "vpn", "what": "failed", "name": name})
+                    self.waits = min(1800, self.waits * 2)
+                    self.after(5 if TEST else self.waits / 2, lambda: (setattr(self, "tried", "" if self.tried == n["uuid"] else self.tried), self.refresh()))
+                self.vpn_up(self.s["vpn"], then)
             if not n:
-                self.tried = ""
+                self.tried = self.unable = ""
 
     def retry(self):
         if self.dropped and self.s["wanted"] and not self.busy:
@@ -665,7 +755,7 @@ class Guard:
         s, first = self.s, next(iter(self.net["nets"]), None)
         v = self.vpn(s["wanted"])
         return {**{k: s[k] for k in ("on", "ask", "cut", "kill", "strangers", "vboot", "print", "share", "stopped")}, "error": self.error,
-                "place": "none" if not first else "home" if self.is_home(first["uuid"]) else "pub", "net": first and {"name": first["name"], "uuid": first["uuid"], "wifi": first["wifi"]},
+                "place": "none" if not first else "home" if self.is_home(first) else "pub", "net": first and {k: first[k] for k in ("name", "uuid", "wifi", "safe")},
                 "log": s["log"][:60], "apps": sorted(({"id": i, "used": s["used"].get(i, 0), **a} for i, a in s["apps"].items()), key=lambda a: (-a["used"], a["name"].lower())), "doors": s["doors"],
                 "vpns": [{k: x[k] for k in ("uuid", "name", "kind", "full")} | {"server": ", ".join(x["servers"][:2]), "on": x["uuid"] in self.net["on"], "busy": x["uuid"] == self.busy} for x in self.net["vpns"]],
                 "vpn": {"name": v["name"] if v else "", "uuid": s["wanted"], "on": bool(s["wanted"]) and s["wanted"] in self.net["on"], "dropped": self.dropped, "held": self.held(), "busy": self.busy, "error": self.vpnerror, "last": s["vpn"], "nodns": s["wanted"] in self.net["nodns"]}, "asks": self.asked(uid)}
@@ -720,7 +810,9 @@ class Guard:
     def came(self, server):
         s, _ = server.accept()
         pid, uid, _ = struct.unpack("3i", s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-        s.settimeout(2)
+        if len(self.clients) >= LINES[0] or sum(c["uid"] == uid for c in self.clients.values()) >= LINES[1]:
+            return s.close()
+        s.settimeout(.3)
         self.clients[s.fileno()] = c = {"sock": s, "pid": pid, "uid": uid, "watch": False, "text": b""}
         self.sel.register(s, selectors.EVENT_READ, lambda: self.heard(c))
 
@@ -776,6 +868,8 @@ class Guard:
             first = next(iter(self.net["nets"]), None)
             if value not in ("home", "pub", "cut") or not first and value != "cut":
                 raise No("Connect to a network first.")
+            if value == "home" and not first["safe"]:
+                raise No("This Wi-Fi has no password, so anyone nearby can join it. It stays a public place.")
         elif key not in ("on", "ask", "kill", "strangers", "vboot", "print", "share") or not isinstance(value, bool):
             raise No("Unknown setting.")
 
@@ -783,8 +877,8 @@ class Guard:
             if key == "place":
                 self.s["cut"] = value == "cut"
                 if value != "cut":
-                    self.s["places"] = {**self.places(), first["uuid"]: value}
-                    self.asks.pop("net:" + first["uuid"], None)
+                    self.s["places"] = {**self.places(), first["key"]: value}
+                    self.asks.pop("net:" + first["key"], None)
             else:
                 self.s[key] = value
                 if key == "ask" and not value:
@@ -954,7 +1048,6 @@ class Guard:
         try:
             fn(*a)
         except Exception:
-            import traceback
             traceback.print_exc()
 
 

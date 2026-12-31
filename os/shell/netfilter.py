@@ -108,6 +108,12 @@ def parse(p):
     return out
 
 
+def most(nets):
+    """Do these networks together cover the internet? Some VPNs list all of it in thirty pieces, with the home networks left out."""
+    v4 = [n for n in (ipaddress.ip_network(x, strict=False) for x in nets) if n.version == 4]
+    return sum(n.num_addresses for n in ipaddress.collapse_addresses(v4)) >= 1 << 31
+
+
 def question(d):
     """The name a computer asks the address book of the internet for."""
     if len(d) < 13 or d[2] & 128:

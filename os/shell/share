@@ -79,7 +79,9 @@ def folder(kind):
 
 def tidy(name):
     """A name from a phone, made safe: no folders, no hidden files, nothing the disk cannot hold."""
-    n = re.sub(r"[\x00-\x1f\x7f/\\:*?\"<>|\u202a-\u202e\u2066-\u2069]", " ", str(name)).lstrip(". ").rstrip() or "File"
+    n = str(name)
+    n = n if len(n) < 400 else n[:300] + n[-20:]  # a name as long as a book must not keep the others waiting
+    n = re.sub(r"[\x00-\x1f\x7f/\\:*?\"<>|\u202a-\u202e\u2066-\u2069]", " ", n).lstrip(". ").rstrip() or "File"
     stem, dot, end = n.rpartition(".")
     if not dot or len(end) > 12:
         stem, end = n, ""
@@ -132,6 +134,7 @@ def fits(name):
     if len(n.encode("utf-8", "replace")) > 240:
         stem, dot, end = n.rpartition(".")
         stem, end = (stem, "~" + hashlib.sha256(n.encode("utf-8", "replace")).hexdigest()[:6] + "." + end) if dot and len(end) < 12 else (n, "~")
+        stem = stem[:240]
         while len((stem + end).encode("utf-8", "replace")) > 240:
             stem = stem[:-1]
         n = stem + end
@@ -249,11 +252,16 @@ class Hub:
         if p["stage"] == "code":
             n = int(mac(p["key"], "number\n" + salt), 16) % 10000
             kind = b.get("kind") if b.get("kind") in ("iphone", "ipad", "android") else "other"
-            p.update(stage="match", salt=salt, number=f"{n // 100:02d} {n % 100:02d}", kind=kind, name={"iphone": "iPhone", "ipad": "iPad", "android": "Android phone"}.get(kind, "Phone"), old=str(b.get("old", "")))
+            p.update(stage="match", salt=salt, number=f"{n // 100:02d} {n % 100:02d}", kind=kind, name={"iphone": "iPhone", "ipad": "iPad", "android": "Android phone"}.get(kind, "Phone"), old=self.known(b))
             self.tell()
         if p["stage"] == "in":
             return {"state": "in", "id": p["phone"], "name": name()}
         return {"state": "wait", "number": p["number"], "name": name()}
+
+    def known(self, b):
+        """Is it a phone from before, once more? It has to prove that with its old key, because its number can be overheard."""
+        p = self.phones.get(str(b.get("old", "")))
+        return p["id"] if p and hmac.compare_digest(mac(bytes.fromhex(p["key"]), "again\n" + str(b.get("mac", ""))), str(b.get("again", ""))) else ""
 
     # ---------- everything from an old computer ----------
     def from_old(self):
@@ -672,6 +680,13 @@ class Visit(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def parse_request(self):
+        """A phone keeps its line open between two requests. Once sharing is switched off, that line leads nowhere either."""
+        if super().parse_request() and self.server is hub.serving:
+            return True
+        self.close_connection = True
+        return False
+
     def give(self, data, code=200, kind="application/json", **more):
         data = data if isinstance(data, bytes) else json.dumps(data).encode()
         self.send_response(code)
@@ -725,20 +740,20 @@ class Visit(http.server.BaseHTTPRequestHandler):
         """Answers when something changed, or after 20 seconds."""
         with lock:
             p = hub.who(self.headers.get("X-Up"), "GET", self.path, "")
-            if not p:
-                return self.give({"error": "who"}, 401)
-            i, until = p["id"], time.monotonic() + 20
-            was = urllib.parse.parse_qs(query).get("was", [""])[0]
-            new = not hub.here(i)
-            hub.polls[i], p["seen"] = time.time(), int(time.time())
-            if new:
-                hub.tell()
-            m = hub.for_phone(i)
-            while m["was"] == was and time.monotonic() < until and i in hub.phones:
-                bell.wait(2)
-                hub.polls[i] = time.time()
+            if p:
+                i, until = p["id"], time.monotonic() + 20
+                was = urllib.parse.parse_qs(query).get("was", [""])[0]
+                new = not hub.here(i)
+                hub.polls[i], p["seen"] = time.time(), int(time.time())
+                if new:
+                    hub.tell()
                 m = hub.for_phone(i)
-        self.give(m)
+                while m["was"] == was and time.monotonic() < until and i in hub.phones:
+                    bell.wait(2)
+                    hub.polls[i] = time.time()
+                    m = hub.for_phone(i)
+        # Written after the lock is free: somebody who does not read the answer keeps nobody else waiting.
+        self.give(m if p else {"error": "who"}, 200 if p else 401)
 
     def do_POST(self):
         if not self.ours() or not (self.headers.get("Content-Type") or "").startswith("application/json"):
@@ -750,45 +765,47 @@ class Visit(http.server.BaseHTTPRequestHandler):
             if not isinstance(b, dict):
                 raise ValueError
             with lock:
-                if self.path == "/api/hello":
-                    return self.give(hub.hello(b, self.client_address[0]))
-                if self.path == "/api/session":
-                    return self.give(hub.session(str(b.get("id", "")), str(b.get("salt", ""))[:64]))
-                p = hub.who(self.headers.get("X-Up"), "POST", self.path, hashlib.sha256(raw).hexdigest())
-                if not p:
-                    return self.give({"error": "who"}, 401)
-                what, _, i = self.path[5:].partition("/")
-                mine = hub.jobs.get(i)
-                if what == "offer":
-                    j = hub.offer(p, b.get("files"), b.get("pics", ()), p.get("always", False))
-                    return self.give({"id": j["id"], "state": j["state"]})
-                if what == "plan":
-                    hub.plan(p, b)
-                    return self.give({"ok": True})
-                if what == "bring":
-                    return self.give(hub.bring(p, b.get("files")))
-                if what == "brought":
-                    hub.brought(p, b.get("bad"))
-                    return self.give({"ok": True})
-                if what == "text":
-                    hub.said(p["name"], str(b.get("text", "")), p["id"])
-                    return self.give({"ok": True})
-                if what in ("stop", "no", "yes", "end") and mine and mine["phone"] == p["id"]:
-                    if what == "yes":
-                        hub.taken(mine)
-                    elif what == "end":
-                        hub.finished(mine)
-                    else:
-                        hub.stop(i, "no" if what == "no" else "stopped")
-                    return self.give({"ok": True})
-                if what == "bye":
-                    hub.drop(p["id"])
-                    return self.give({"ok": True})
-            self.give({"error": "nothing here"}, 404)
+                r = self.done(raw, b)
+            self.give(*r)
         except No as e:
             self.give({"error": str(e)}, 409)
         except ValueError:
             self.give({"error": "That could not be read."}, 400)
+
+    def done(self, raw, b):
+        """Does what a phone asks for. Gives the answer and its number; it is sent once the lock is free."""
+        if self.path == "/api/hello":
+            return hub.hello(b, self.client_address[0]), 200
+        if self.path == "/api/session":
+            return hub.session(str(b.get("id", "")), str(b.get("salt", ""))[:64]), 200
+        p = hub.who(self.headers.get("X-Up"), "POST", self.path, hashlib.sha256(raw).hexdigest())
+        if not p:
+            return {"error": "who"}, 401
+        what, _, i = self.path[5:].partition("/")
+        mine = hub.jobs.get(i)
+        if what == "offer":
+            j = hub.offer(p, b.get("files"), b.get("pics", ()), p.get("always", False))
+            return {"id": j["id"], "state": j["state"]}, 200
+        if what == "bring":
+            return hub.bring(p, b.get("files")), 200
+        if what == "plan":
+            hub.plan(p, b)
+        elif what == "brought":
+            hub.brought(p, b.get("bad"))
+        elif what == "text":
+            hub.said(p["name"], str(b.get("text", "")), p["id"])
+        elif what in ("stop", "no", "yes", "end") and mine and mine["phone"] == p["id"]:
+            if what == "yes":
+                hub.taken(mine)
+            elif what == "end":
+                hub.finished(mine)
+            else:
+                hub.stop(i, "no" if what == "no" else "stopped")
+        elif what == "bye":
+            hub.drop(p["id"])
+        else:
+            return {"error": "nothing here"}, 404
+        return {"ok": True}, 200
 
     def do_PUT(self):
         m = re.fullmatch(r"/api/put/([0-9a-f]{12})/(\d{1,4})\?at=(\d{1,15})", self.path)
@@ -819,10 +836,10 @@ class Visit(http.server.BaseHTTPRequestHandler):
         """A file on its way to the phone. The address is a secret of its own, works for one offer, and only for that phone's address."""
         with lock:
             j, f = hub.fetch(key)
-            if not j:
-                return self.give(b"This is not on offer any more. Send it again from the computer.", 404, "text/plain; charset=utf-8")
-            if self.command == "GET":
+            if j and self.command == "GET":
                 hub.taken(j)
+        if not j:
+            return self.give(b"This is not on offer any more. Send it again from the computer.", 404, "text/plain; charset=utf-8")
         if not f or os.path.isdir(f["path"]):
             return self.pack(j, f)
         try:
