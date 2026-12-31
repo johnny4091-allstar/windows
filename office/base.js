@@ -226,7 +226,7 @@ function drag(e,move,up){const id=e.pointerId,x0=e.clientX,y0=e.clientY;let went
 /* ---------- moving between apps ---------- */
 let leaving=null,shown='';
 const go=h=>{if(location.hash.slice(1)===h)route(true);else location.hash=h};
-function route(force){const h=location.hash.slice(1)||'home';if(h===shown&&!force)return;shown=h;closePop();try{leaving?.()}catch(e){console.error(e)}leaving=null;flush();settle=null;pics=[];picAt=new Map;Store.last=null;
+function route(force){const h=location.hash.slice(1)||'home';if(h===shown&&!force)return;shown=h;closePop();$$('dialog').forEach(d=>d.close());try{leaving?.()}catch(e){console.error(e)}leaving=null;flush();settle=null;pics=[];picAt=new Map;Store.last=null;
   let [app,id]=h.split('-');if(app!=='home'&&!APPS[app])app='home';document.documentElement.style.setProperty('--c',INFO[app].c);const host=$('#app');host.className='';host.removeAttribute('style');host.replaceChildren();document.title=(app==='home'?'':INFO[app].name+' · ')+'Upario Office';
   $$('#rail [data-app]').forEach(b=>b.toggleAttribute('data-on',b.dataset.app===app));
   let file=id&&Store.get(id);if(!file&&APPS[app].files){file=Store.files().filter(f=>f.kind===app&&!f.trash).sort((a,b)=>b.at-a.at)[0]||newFile(app,'Untitled '+INFO[app].one,APPS[app].blank());shown=app+'-'+file.id;history.replaceState(null,'','#'+shown)}

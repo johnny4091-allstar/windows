@@ -146,6 +146,9 @@ try:
     b.lock_service = lambda: {**fake(), "key": "A" * 43 + "="}
     same("an answer with another signature is ignored", (says(b.recheck), says(b.licence)), ("The answer from the licence service was not signed by the maker, so it was ignored.", "active"))
     b.lock_service = fake
+    real, b.ask_lock = b.ask_lock, lambda *a, **k: ({"state": "again"}, None)  # what "that could not be read" (400) comes down to
+    same("a refusal without a signature turns nothing off", (says(b.recheck), says(b.licence)), ("active", "active"))
+    b.ask_lock = real
 
     # Moving, turning off, and the owner's button.
     same("freed", b.deactivate()["lic"], None)

@@ -13,8 +13,10 @@ let D0=()=>({v:4,name:'Upario',mark:'rise',logo:'',color:'#2b4df5',theme:'',pape
  user:'You',pin:'',wifi:{on:true,net:'Harbour',known:['Harbour']},bt:{on:true,dev:['Keyboard']},air:false,saver:false,warm:false,focus:false,vol:60,bright:100,mid:true,
  h24:false,text:1,contrast:false,calm:false,start:['settings'],off:[],on:[],icons:[],fresh:[],addons:[],apps:{},shape:'',events:[],games:{},view:'grid',sort:'name',
  inst:[],auto:true,pauseTill:0,lic:null,first:Date.now()});
-let S=D0(), saveFailed=false;
-const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S));saveFailed=false;return true}catch{if(!saveFailed){saveFailed=true;toast('Storage is full','Recent changes may not be kept. Delete some pictures to make room.')}return false}};
+let S=D0(), saveFailed=false, lastSave='', fullText='Recent changes may not be kept. Delete some pictures to make room.';
+let spare=()=>false; // throws away what nobody uses any more, and says if there was something
+const save=()=>{let t=JSON.stringify(S);if(t===lastSave)return true;const put=()=>localStorage.setItem(KEY,t);
+  try{try{put()}catch(e){if(!spare())throw e;t=JSON.stringify(S);put()}lastSave=t;saveFailed=false;return true}catch{if(!saveFailed){saveFailed=true;toast('Storage is full',fullText)}return false}};
 const upgrade=o=>{const s={...D0(),...o,v:o.v||1};if((o.v||1)<2){for(const f of FS0)if(!s.fs.some(x=>x.id===f.id)&&['dl','mus','w1','m1','m2','m3'].includes(f.id))s.fs.push({...f});s.v=2}
   /* Until version 0.4 the system was called Updraft and was teal. Someone's own name or colour stays. */
   if(s.v<3){if(s.name==='Updraft')s.name='Upario';if(s.color==='#0b6b68')s.color='#2b4df5';for(const f of s.fs)if(f.id==='d1'&&f.data)f.data=f.data.replace('Welcome to Updraft.','Welcome to Upario.');s.v=3}
