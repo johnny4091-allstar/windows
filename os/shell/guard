@@ -8,7 +8,7 @@
 
 The rules live inside Linux in a table of their own and keep working if this program stops: then nothing new comes in, and apps
 are no longer told apart. The desktop talks to it over /run/updraft/guard.sock, one line of JSON at a time."""
-import collections, concurrent.futures, glob, grp, ipaddress, json, os, pwd, re, selectors, shutil, signal, socket, stat, struct, subprocess, sys, time, traceback
+import collections, concurrent.futures, glob, grp, ipaddress, json, os, pwd, re, selectors, shutil, signal, socket, stat, struct, subprocess, sys, threading, time, traceback
 
 sys.path.insert(0, os.environ.get("UPDRAFT_LIB") or os.path.dirname(os.path.realpath(__file__)))
 import netfilter
@@ -334,7 +334,9 @@ class Guard:
         self.net = {"nets": [], "own": [], "on": [], "nodns": [], "vpns": [], "there": [], "saved": [], "online": ""}
         self.unable, self.waits = "", 60  # the Wi-Fi where the VPN could not start by itself
         self.servers, self.asks, self.waiting, self.clients, self.jobs = {}, collections.OrderedDict(), {}, {}, []
-        self.counted, self.knocks, self.told, self.dirty, self.looking, self.again, self.settled = {}, {}, 0, False, False, False, 0
+        self.counted, self.knocks, self.told, self.dirty, self.looking, self.again, self.settled, self.turn = {}, {}, 0, False, False, False, 0, 0
+        self.calm = threading.Event()  # no VPN is being started at the moment
+        self.calm.set()
         self.busy, self.dropped, self.tries, self.tried, self.error, self.vpnerror, self.missed = "", False, 0, "", "", "", 0
         self.programs, self.pool = Programs(), concurrent.futures.ThreadPoolExecutor(4)
         self.sel, self.results = selectors.DefaultSelector(), collections.deque()
@@ -596,12 +598,13 @@ class Guard:
             self.found(net)
         self.work(look, seen)
 
-    def look_again(self, then):
-        """After a VPN changed: look now, and only then answer."""
+    def look_again(self, then, turn=0):
+        """After a VPN changed: look now, and only then answer. Only the last thing a person asked for (its turn) ends the wait."""
         self.settled = time.monotonic()
 
         def seen(net):
-            self.busy = ""
+            if turn == self.turn:
+                self.busy = ""
             self.found(net)
             then()
         self.work(look, seen)
@@ -710,19 +713,30 @@ class Guard:
             return then(No("One moment, it is still connecting."))
         before = self.s["wanted"]
         self.busy, self.vpnerror = uuid, ""
+        self.turn = turn = self.turn + 1
 
         def go():
+            try:
+                return start()
+            finally:
+                self.calm.set()
+
+        def start():
             there = addresses(v["servers"])
             if v["servers"] and not there and not self.servers.get(uuid):
                 return 1, "", "no address"
             if there:
                 self.call(lambda: self.servers.__setitem__(uuid, there))
-            self.call(lambda: (self.s.update(wanted=uuid, vpn=uuid), self.changed(rules=True)))
+            self.call(lambda: turn == self.turn and (self.s.update(wanted=uuid, vpn=uuid), self.changed(rules=True)))
             for other in set(self.net["on"]) - {uuid}:
                 out("nmcli", "-w", "10", "connection", "down", "uuid", other)
+            if turn != self.turn:
+                return 1, "", "switched off meanwhile"
             return out("nmcli", "-w", "45", "connection", "up", "uuid", uuid, timeout=60)
 
         def done(r):
+            if turn != self.turn:  # switched off meanwhile: a late answer must not switch it on again
+                return then(No("It was switched off."))
             err = "" if not isinstance(r, Exception) and r[0] == 0 else str(r if isinstance(r, Exception) else r[2] or r[1])
             if err:
                 print("vpn: " + err, file=sys.stderr, flush=True)
@@ -734,20 +748,31 @@ class Guard:
                     self.s["wanted"] = before if before != uuid else ""
                     self.vpnerror = said
                 self.changed(rules=True)
-                return self.look_again(lambda: then(No(said)))
-            self.look_again(lambda: (self.changed(rules=True), then(True)))
+                return self.look_again(lambda: then(No(said)), turn)
+            self.look_again(lambda: (self.changed(rules=True), then(True)), turn)
         self.changed()
+        self.calm.clear()
         self.work(go, done)
 
     def vpn_down(self, then):
-        ids = set(self.net["on"]) | ({self.s["wanted"]} if self.s["wanted"] else set())
+        ids = set(self.net["on"]) | {self.s["wanted"], self.busy} - {"", "down"}
         self.s["wanted"], self.dropped, self.vpnerror = "", False, ""
         self.tried = next((n["uuid"] for n in self.net["nets"] if n["wifi"]), "")  # not by itself again on this network
 
+        self.turn = turn = self.turn + 1
+
+        def stop():
+            for last in (False, True):
+                for u in ids:
+                    out("nmcli", "-w", "15", "connection", "down", "uuid", u)
+                if calm or last:
+                    return
+                self.calm.wait(5)  # it was just being started: once more when that is over, in case it got through
+
         def done(_):
-            self.look_again(lambda: (self.changed(rules=True), then(True)))
-        self.busy = "down"
-        self.work(lambda: [out("nmcli", "-w", "15", "connection", "down", "uuid", u) for u in ids if u], done)
+            self.look_again(lambda: (self.changed(rules=True), then(True)), turn)
+        calm, self.busy = self.calm.is_set(), "down"
+        self.work(stop, done)
 
     # ---------- talking to the desktop ----------
     def state(self, uid):

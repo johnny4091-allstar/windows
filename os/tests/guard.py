@@ -5,7 +5,7 @@ import json, os, shlex, shutil, signal, socket, subprocess, sys, tempfile, threa
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PARTS = ("apps", "doors", "places", "vpn", "vpn2", "vpn3", "around", "boxes", "people", "crowd", "speed")
+PARTS = ("apps", "doors", "places", "vpn", "vpn2", "vpn3", "vpn4", "around", "boxes", "people", "crowd", "speed")
 if os.environ.get("UPDRAFT_GUARD_TEST") != "1":
     if os.geteuid():
         sys.exit("Run it as root: sudo python3 os/tests/guard.py")
@@ -421,6 +421,36 @@ def vpn():
     same("switched off", (r["vpn"]["on"], r["vpn"]["dropped"], got(go())), (False, False, "yes"))
 
 
+def vpn4():
+    """Switched off while it is still connecting, or at the moment it comes back: off is off."""
+    (root / "yes").touch()
+    gone = lambda: networks(active=[c for c in json.loads(nm.read_text())["active"] if c["uuid"] != WG])
+    seen = []
+    for i in range(3):
+        d.ask("vpn", WG)
+        d.wait("vpn", .1, what="dropped"), gone()
+        d.wait("vpn", what="dropped"), d.wait("vpn", 20, what="back")
+        r = d.ask("vpn", None)["vpn"]
+        seen.append((r["on"], r["dropped"], r["uuid"]))
+    same("off right after it came back", seen, [(False, False, "")] * 3)
+    seen = []
+    for wait in (0, .05, .15, .25, .35, .5):
+        # A second desktop of the same person: the first one still waits for its answer.
+        t = threading.Thread(target=lambda: d.ask("vpn", WG))
+        t.start()
+        time.sleep(wait)
+        e = Desktop()
+        r = e.ask("vpn", None)["vpn"]
+        t.join()
+        seen.append((r["on"], r["dropped"], r["uuid"]))
+        time.sleep(.6)
+        r = e.ask("state")["vpn"]
+        seen.append((r["on"], r["dropped"], r["uuid"]))
+        e.p.kill()
+    same("off while it is connecting", seen, [(False, False, "")] * 12)
+    same("and the internet is there", got(go()), "yes")
+
+
 def vpn3():
     global d
     (root / "yes").touch()
@@ -576,7 +606,7 @@ os.execv({exe!r}, [{exe!r}, '-s', '-o', '/dev/null', '-m', '4', '-w', '%{{http_c
     # A program that hides its memory seems to belong to the administrator.
     (apps / "shy.py").write_text(f"import ctypes,urllib.request\nctypes.CDLL(None).prctl(4,0)\nprint(urllib.request.urlopen('http://{FAR}/5',timeout=4).status,end='')")
     p = subprocess.Popen([sys.executable, str(apps / "shy.py")], user=1000, group=1000, extra_groups=[], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, cwd="/")
-    a = d.wait("ask")
+    a = d.wait("ask", name="shy")  # the hasty one may have been seen after all, and then there is a question about it too
     same("a shy program is asked about", (a and a["name"], a and d.ask("answer", a["id"], "all"), p.communicate()[0]), ("shy", True, "200"))
 
 
@@ -672,7 +702,7 @@ def speed():
 try:
     if PART != "doors":
         begin()
-    {"apps": apps_going_out, "doors": doors, "places": places, "vpn": vpn, "vpn2": vpn2, "vpn3": vpn3, "around": around, "boxes": boxes, "crowd": crowd, "people": people, "speed": speed}[PART]()
+    {"apps": apps_going_out, "doors": doors, "places": places, "vpn": vpn, "vpn2": vpn2, "vpn3": vpn3, "vpn4": vpn4, "around": around, "boxes": boxes, "crowd": crowd, "people": people, "speed": speed}[PART]()
     log = (root / "log").read_text()
     same("no faults in its log", [l for l in log.splitlines() if "Traceback" in l or "rules:" in l], [])
 except Exception:
