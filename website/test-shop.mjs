@@ -7,12 +7,12 @@ import {join} from 'node:path';
 import {start} from './dev.mjs';
 import {fakePayPal} from './test-paypal.mjs';
 
-const real = globalThis.fetch, sessions = new Map(), pays = new Map(), hooks = [], asked = [], pp = fakePayPal(); let refuse = '', slow = 0;
+const real = globalThis.fetch, sessions = new Map(), pays = new Map(), hooks = [], asked = [], pp = fakePayPal(); let refuse = '', slow = 0, old = false;
 const answer = (d, status = 200) => new Response(JSON.stringify(d), {status, headers: {'content-type': 'application/json'}});
 globalThis.fetch = async (u, o = {}) => {
   const url = new URL(String(u));
   if (url.host === 'api.github.com') {
-    if (!/^Bearer github_pat_/.test(o.headers.authorization)) return answer({}, 401);
+    if (old || !/^Bearer github_pat_/.test(o.headers.authorization)) return answer({}, 401);
     if (url.pathname.endsWith('/latest')) return answer({tag_name: 'v0.9.0', assets: [{name: 'Upario-Setup.exe', size: 1.2e9, url: 'https://api.github.com/assets/1'}, {name: 'upario-0.9.0-amd64.iso', size: 1.1e9, url: 'https://api.github.com/assets/2'}, {name: 'upario-0.9.0-amd64.iso.sha256', size: 90, url: 'https://api.github.com/assets/3'}]});
     return new Response(null, {status: 302, headers: {location: 'https://release-assets.githubusercontent.com/file' + url.pathname.slice(-1)}});
   }
@@ -27,7 +27,7 @@ globalThis.fetch = async (u, o = {}) => {
     pays.set(pi, {metadata: {upario: b['payment_intent_data[metadata][upario]']}, latest_charge: {refunded: false, amount_refunded: 0}});
     return answer({id, url: 'https://checkout.stripe.com/c/pay/' + id});
   }
-  if (p.startsWith('checkout/sessions/')) {const s = sessions.get(p.slice(18)); return s ? answer(s) : answer({error: {message: 'No such session', code: 'resource_missing'}}, 404);}
+  if (p.startsWith('checkout/sessions/')) {const s = sessions.get(p.slice(18)); return s ? answer(url.searchParams.get('expand[]') === 'payment_intent.latest_charge' ? {...s, payment_intent: {id: s.payment_intent, ...pays.get(s.payment_intent)}} : s) : answer({error: {message: 'No such session', code: 'resource_missing'}}, 404);}
   if (p.startsWith('payment_intents/')) return pays.has(p.slice(16)) ? answer(pays.get(p.slice(16))) : answer({error: {message: 'none'}}, 404);
   if (p === 'refunds') {const c = pays.get(b.payment_intent).latest_charge; if (c.refunded) return answer({error: {message: 'Already', code: 'charge_already_refunded'}}, 400); c.refunded = true; c.amount_refunded = 1; return answer({id: 're_1'});}
   if (p === 'webhook_endpoints' && o.method === 'GET') return answer({data: hooks});
@@ -90,6 +90,15 @@ try {
   const P2 = pays.get(S2.payment_intent), k2 = (await page(o2))[1].keys[0]; P2.latest_charge = {refunded: false, amount_refunded: 1000}; await call('charge.refunded', {payment_intent: S2.payment_intent}); ok('part of it paid back on Stripe', (await page(o2))[1].keys.length === 1 && (await get('/api/admin/orders'))[1].orders.find(o => o.order === o2).back === 1000);
   await call('charge.dispute.created', {payment_intent: S2.payment_intent}); ok('a dispute shows', (await get('/api/admin/orders'))[1].orders.find(o => o.order === o2).fight && (await active()).includes(print(k2))); await call('charge.dispute.closed', {payment_intent: S2.payment_intent, status: 'won'}); ok('won', !(await get('/api/admin/orders'))[1].orders.find(o => o.order === o2).fight && (await active()).includes(print(k2)));
   P2.latest_charge = {refunded: true, amount_refunded: 6000}; await call('charge.refunded', {payment_intent: S2.payment_intent}); ok('all of it paid back on Stripe', (await page(o2))[1].state === 'back' && !(await active()).includes(print(k2)));
+  await admin('change', {id: print(k2), on: true}); await call('charge.refunded', {payment_intent: S2.payment_intent}); ok('Stripe says it again, and a key that was still on goes off', !(await active()).includes(print(k2)));
+  { const [, d] = await post('/api/buy', {by: 'stripe', count: 1}, ''), c = link(d.url), S = sessions.get(c), o = S.client_reference_id, was = (await active()).length; S.payment_status = 'paid'; S.customer_details = {email: 'q@example.com'}; pays.get(S.payment_intent).latest_charge = {refunded: true, amount_refunded: 6000};
+    await call('charge.refunded', {payment_intent: S.payment_intent}); ok('paid back before we heard that it was paid', await call('checkout.session.completed', {id: c}) === 200 && (await page(o, c))[0] === 404 && (await active()).length === was); }
+  // The download is broken: nobody buys something they cannot get, and those who did are told.
+  { const [, d] = await post('/api/buy', {by: 'stripe', count: 1}, ''), c = link(d.url), S = sessions.get(c), o = S.client_reference_id; S.payment_status = 'paid'; S.customer_details = {email: 'w@example.com'}; await page(o, c);
+    const now = Date.now; old = true; Date.now = () => now() + 3600e3;
+    let b = (await get('/api/buy', ''))[1]; ok('closed while there is no download', !b.ways.length && (await post('/api/buy', {by: 'stripe', count: 1}, ''))[0] === 503); const g = (await page(o))[1]; ok('a buyer still sees the key, and whom to ask', g.keys.length === 1 && !g.file && g.help === 'help@upario.example');
+    ok('the owner is told', (await get('/api/admin/keys'))[1].sale.stuck === true); const h = await real(base + '/api/buy/setup?order=' + o, {headers: {accept: 'text/html,*/*'}}), t = await h.text(); ok('a page, not code', h.status === 503 && /^text\/html/.test(h.headers.get('content-type')) && t.includes('mailto:help@upario.example') && !t.includes('{"'));
+    old = false; Date.now = () => now() + 7200e3; b = (await get('/api/buy', ''))[1]; ok('open again by itself', b.ways.length === 1 && (await get('/api/admin/keys'))[1].sale.stuck === false); Date.now = now; }
   // Everyone may download, once the owner says so.
   ok('for everyone', (await admin('shop', {...settings, free: true}))[1].sale.free && (await get('/api/buy', ''))[1].file.version === '0.9.0' && (await get('/api/buy/setup', ''))[0] === 302); await admin('shop', settings); ok('and not any more', (await get('/api/buy/setup', ''))[0] === 403 && !(await get('/api/buy', ''))[1].file);
   // Closed.
@@ -100,6 +109,7 @@ try {
   ok('nobody else can buy with test money', !(await get('/api/buy', ''))[1].ways.length && (await post('/api/buy', {by: 'stripe', count: 1}, ''))[0] === 503); d = (await get('/api/buy'))[1]; ok('the owner can', d.ways[0].by === 'stripe' && d.ways[0].test);
   [st, d] = await post('/api/buy', {by: 'stripe', count: 1}); const c3 = link(d.url), S3 = sessions.get(c3); S3.payment_status = 'paid'; S3.customer_details = {email: 'me@example.com'}; d = (await page(S3.client_reference_id, c3))[1]; ok('a test order', d.test && d.keys.length === 1 && d.mail === 'me@example.com' && (await active()).includes(print(d.keys[0])));
   ok('real money is not touched with a test key', /real money/.test((await admin('back', {order: o2}))[1]?.error || '')); ok('a test order goes back', (await admin('back', {order: S3.client_reference_id}))[0] === 200 && !(await active()).includes(print(d.keys[0])));
+  env.STRIPE_KEY = 'rk_test_' + 'c'.repeat(24); ok('real money while the test key is in: Stripe has to say it again later', await call('checkout.session.completed', {id: c2}) === 500);
   env.STRIPE_KEY = 'pk_live_' + 'd'.repeat(24); ok('the wrong kind of key counts as none', (await get('/api/admin/keys'))[1].sale.ways.stripe.mode === ''); ok('no secret goes out', !/sk_live|rk_test|whsec|github_pat|"secret"|live-secret|test-secret/.test(JSON.stringify([(await get('/api/admin/keys'))[1], (await get('/api/admin/orders'))[1], (await get('/api/keys'))[1], (await get('/api/buy'))[1]])));
 
   // ---------- PayPal ----------

@@ -2,6 +2,7 @@
 // A computer sends four scrambled marks: of its main board, start-up chip, disk and network chip. Three of the four must still match, so a new disk changes nothing.
 import {createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, sign, verify} from 'node:crypto';
 import {find, shop, store, tidyWho} from './keys.mts';
+import {turn} from './limit.mts';
 
 export type Seat = {seat: string; parts: string[]; name: string; code: string; at: string; seen: string; tries: string[]}; // without a seat the key is free
 type Ask = {parts: string[]; name: string; code: string; nonce: string};
@@ -43,13 +44,15 @@ export async function lock(id: string, a: Ask) {
   const k = await find(id);
   return !k ? answer('unknown', a.nonce) : !k.on ? answer('off', a.nonce, {id}) : take(id, a);
 }
-// A computer that was activated before keys had a lock only knows the mark of its key. That mark is no secret, so this works once, and only for keys from before.
+// A computer that was activated before keys had a lock only knows the mark of its key. That mark is no secret, so this works once, only for keys from before, and only for the first two months.
+// For the same reason the answer does not say which computer has a key.
 export async function claim(id: string, a: Ask) {
   const k = await find(id);
   if (!k) return answer('unknown', a.nonce);
   if (!k.on) return answer('off', a.nonce, {id});
-  const d = (await seat(id))?.data;
-  return d?.seat && same(d.parts, a.parts) || !d && k.at < (await own()).at ? take(id, a) : d?.seat ? answer('other', a.nonce, {id, name: d.name, since: d.at}) : answer('again', a.nonce, {id});
+  const d = (await seat(id))?.data, from = (await own()).at;
+  if (d?.seat) return same(d.parts, a.parts) ? take(id, a) : answer('other', a.nonce, {id});
+  return !d && k.at < from && Date.now() < Date.parse(from) + 60 * DAY ? take(id, a) : answer('again', a.nonce, {id});
 }
 // The signed answer from before proves which computer is asking.
 export async function known(body: unknown, sig: unknown) {
@@ -72,6 +75,9 @@ export const freed = (nonce: string, id: string) => answer('free', nonce, {id});
 
 // One free trial for each computer, also after Upario was installed again. A computer sends the same four marks, scrambled for trials only.
 // Every mark leads to the trials that had it, so a computer is found without reading them all.
+// Parts that one of the two did not tell do not count against it: a network chip that is switched off, or a disk the install disc cannot see. Two must still be the same.
+const twin = (a: string[], b: string[]) => {const both = a.map((x, i) => !!x && !!b[i]), hits = a.filter((x, i) => both[i] && x === b[i]).length; return same(a, b) || hits > 1 && hits >= both.filter(Boolean).length - 1;};
+const NEW = 60; // new trials for each place and day: enough for a school
 export type Trial = {id: string; parts: string[]; name: string; code: string; at: string; ends: string; seen: string};
 const DAY = 864e5, stamp = (t: number) => new Date(t).toISOString().slice(0, 19) + 'Z';
 const trialAt = async (id: string) => await store().getWithMetadata('trial/' + id, {type: 'json'}) as {data: Trial; etag?: string} | null;
@@ -81,13 +87,16 @@ async function trialOf(parts: string[]) {
   const s = store(), hits: Record<string, number> = {};
   await Promise.all(parts.map(async (p, i) => {if (p) for (const b of (await s.list({prefix: `mark/${i}${p}/`})).blobs) {const id = b.key.split('/')[2]; hits[id] = (hits[id] || 0) + 1;}}));
   const near = Object.entries(hits).sort((a, b) => b[1] - a[1]).slice(0, 20), all = await Promise.all(near.map(([id]) => trialAt(id)));
-  return all.filter(t => t && same(t.data.parts, parts)).sort((a, b) => early(a!.data, b!.data))[0] || null;
+  return all.filter(t => t && twin(t.data.parts, parts)).sort((a, b) => early(a!.data, b!.data))[0] || null;
 }
 const leadTo = (id: string, parts: string[]) => Promise.all(parts.map((p, i) => p && store().set(`mark/${i}${p}/${id}`, 'x')));
-export async function trial(a: Ask, since: unknown) {
+export async function trial(a: Ask, since: unknown, from = '') {
+  let asked = false;
   for (let i = 0; i < 6; i++) {
     const old = await trialOf(a.parts), t = Date.now();
     if (!old) {
+      if (!asked && !(await turn('fresh/' + from, NEW, DAY)).ok) return answer('busy', a.nonce);
+      asked = true;
       // A computer that began its trial before trials were written down here says when, and that can only make it shorter.
       const was = typeof since === 'number' && since > t - 400 * DAY && since < t ? since : t, id = randomBytes(12).toString('base64url');
       await store().setJSON('trial/' + id, {id, parts: a.parts, name: a.name, code: a.code, at: stamp(was), ends: stamp(was + (await shop()).trial * DAY), seen: now()} satisfies Trial, {onlyIfNew: true});
