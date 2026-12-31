@@ -397,7 +397,7 @@ class Fox:
                 if time.monotonic() > until or self.p.poll() is not None:
                     raise RuntimeError("Firefox did not start")
                 time.sleep(.3)
-        self.s.settimeout(120)
+        self.s.settimeout(420)
         self.f = self.s.makefile("rb")
         self.read()
 
